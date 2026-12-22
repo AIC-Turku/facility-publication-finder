@@ -155,3 +155,57 @@ def test_rows_outside_the_universe_are_dropped(monkeypatch, tmp_path):
         json.dumps({"doi": "10.1000/stale&lt;br", "has_text": True, "category": "A"}) + "\n")
     rows = _fake_run(monkeypatch, tmp_path, papers, lambda p: (ARTICLE, "utupub"))
     assert set(rows) == {"10.1000/keep"}
+
+
+def _row(doi, **extra):
+    return json.dumps({"doi": doi, "has_text": True, "category": "A", "sources": ["utupub"], **extra})
+
+
+def test_a_sweep_cut_off_mid_write_resumes(monkeypatch, tmp_path):
+    papers = [{"doi": d, "sources": ["utupub"]} for d in ("10.1000/a", "10.1000/b")]
+    out = tmp_path / "2025" / "screened.jsonl"
+    out.parent.mkdir(parents=True)
+    out.write_text(_row("10.1000/a") + "\n" + _row("10.1000/b")[:25])
+    assert set(_fake_run(monkeypatch, tmp_path, papers, lambda p: (ARTICLE, "utupub"))) == {"10.1000/a", "10.1000/b"}
+    assert all(json.loads(line) for line in out.read_text().splitlines())
+
+
+def test_a_damaged_line_in_the_middle_is_an_error_not_a_silent_loss(tmp_path):
+    import pytest
+    path = tmp_path / "screened.jsonl"
+    path.write_text(_row("10.1000/a")[:25] + "\n" + _row("10.1000/b") + "\n")
+    with pytest.raises(ValueError, match="line 1 is damaged"):
+        sweep._read_rows(path)
+
+
+def test_a_truncated_cache_file_counts_as_missing(monkeypatch, tmp_path):
+    monkeypatch.setenv("PUBS_DATA", str(tmp_path))
+    sweep._store(2025, "10.1000/a", ARTICLE, "utupub")
+    assert sweep.cached_text(2025, "10.1000/a") == (ARTICLE, "utupub")
+    path = sweep._cache_path(2025, "10.1000/a")
+    path.write_bytes(path.read_bytes()[:30])
+    assert sweep.cached_text(2025, "10.1000/a") == (None, None)
+
+
+def test_private_scores_are_read_from_where_they_are_written(monkeypatch, tmp_path):
+    monkeypatch.setenv("PUBS_DATA", str(tmp_path))
+    row = {"doi": "10.1000/a", "score": 7, "priority": "check", "reasons": ["+2 x"]}
+    (sweep.private_dir(2025) / "scores.jsonl").write_text(json.dumps(row) + "\n")
+    assert sweep.load_private(2025) == {"10.1000/a": row}
+
+
+def test_papers_of_a_blocked_source_are_kept_from_the_earlier_harvest(monkeypatch, tmp_path):
+    from facility_pubs.config import load
+    monkeypatch.setenv("PUBS_DATA", str(tmp_path))
+    (tmp_path / "2025").mkdir()
+    (tmp_path / "2025" / "screened.jsonl").write_text(_row("10.1000/old", title="Old") + "\n")
+
+    def universe(year, failed=None, **kw):
+        failed["utupub"] = "browser check"
+        return {"10.1000/new": {"doi": "10.1000/new", "sources": ["openalex"]}}
+    monkeypatch.setattr(sweep.candidates, "institutional_universe", universe)
+    monkeypatch.setattr(sweep.sources, "europepmc_ack_search", lambda *a, **k: [])
+    monkeypatch.setattr(sweep.sources, "europepmc_fulltext_search", lambda *a, **k: [])
+    papers = sweep.collect(2025, load())
+    assert set(papers) == {"10.1000/old", "10.1000/new"}
+    assert papers["10.1000/old"]["sources"] == ["utupub"] and papers["10.1000/old"]["title"] == "Old"

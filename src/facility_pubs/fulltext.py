@@ -196,10 +196,12 @@ def resolve_text(paper: dict, openalex_api_key: str | None = None) -> TextResult
         if _usable(text, paper):
             return TextResult(text, "abo", url=paper["abo_files"][0])
 
-    pmcid, ppr = paper.get("pmcid"), paper.get("epmc_id")
+    pmcid, ppr, open_access = paper.get("pmcid"), paper.get("epmc_id"), paper.get("open_access")
     if not (pmcid or ppr) and paper.get("doi"):
         match = sources.europepmc_lookup_doi(paper["doi"]) or {}
-        pmcid, ppr = match.get("pmcid"), match.get("epmc_id")
+        pmcid, ppr, open_access = match.get("pmcid"), match.get("epmc_id"), match.get("open_access")
+    if open_access is False:  # Europe PMC serves no full text for these (always HTTP 500)
+        pmcid = None
     for epmc in (pmcid, ppr):  # journal version first, then the preprint (PPR…) full text
         if epmc:
             text = sources.europepmc_text(epmc)
@@ -214,6 +216,11 @@ def resolve_text(paper: dict, openalex_api_key: str | None = None) -> TextResult
         text = _download_text(link["url"])
         if text:
             return TextResult(text, "crossref_fulltext", url=link["url"])
+
+    for url in paper.get("oa_pdfs") or []:  # open-access copies listed by the OpenAlex source
+        text = _download_text(url)
+        if text and _usable(text, paper):
+            return TextResult(text, "openalex_oa", url=url)
 
     # OpenAlex needs a key: anonymous use shares a daily budget that is routinely
     # exhausted (HTTP 429 "Insufficient budget"), which only slows the run down.

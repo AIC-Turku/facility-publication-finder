@@ -1,3 +1,5 @@
+import urllib.parse
+
 from facility_pubs import sources
 
 
@@ -124,3 +126,51 @@ def test_europepmc_ack_search_respects_page_limit(monkeypatch):
     assert len(calls) == 2
     assert all("pageSize=1" in url for url in calls)
     assert all(row["discovery_truncated"] is True for row in rows)
+
+
+def test_a_challenged_repository_says_what_to_do(monkeypatch):
+    import pytest
+    from facility_pubs.http import FetchResult
+    monkeypatch.setattr(sources, "get_json", lambda url, **k: None)
+    monkeypatch.setattr(sources, "fetch_result", lambda url, **k: FetchResult(None, 403, url, None, "bot_challenge"))
+    with pytest.raises(RuntimeError, match="administrators"):
+        sources.utupub_items(2024)
+
+
+def test_fulltext_search_needs_a_local_affiliation_and_keeps_the_open_access_flag(monkeypatch):
+    seen = []
+
+    def fake(url, **kwargs):
+        seen.append(urllib.parse.unquote_plus(url))
+        return {"resultList": {"result": [
+            {"doi": "10.1000/A", "title": "T", "pmcid": "PMC1", "isOpenAccess": "N"}]}}
+
+    monkeypatch.setattr(sources, "get_json", fake)
+    rows = sources.europepmc_fulltext_search(2024, ["Sometown"], ["Scope 1", "Example Core"])
+    assert 'AFF:("Sometown") AND ("Scope 1" OR "Example Core") AND PUB_YEAR:2024' in seen[0]
+    assert rows[0]["doi"] == "10.1000/a" and rows[0]["open_access"] is False
+    assert sources.europepmc_fulltext_search(2024, [], ["Scope 1"]) == [] and len(seen) == 1
+
+
+def test_openalex_rows_have_local_authors_units_and_open_pdfs(monkeypatch):
+    import json
+    from facility_pubs.http import FetchResult
+    here = {"institutions": [{"ror": "https://ror.org/0local"}], "raw_affiliation_strings": ["Dept of Biomedicine"]}
+    work = {"doi": "https://doi.org/10.1000/A", "title": "T", "type": "article",
+            "primary_topic": {"domain": {"display_name": "Life Sciences"}},
+            "authorships": [{**here, "author": {"display_name": "Anna Maria Example"}},
+                            {"author": {"display_name": "Else Where"}, "institutions": []}],
+            "locations": [{"is_oa": True, "pdf_url": "https://blocked.example.org/a.pdf"},
+                          {"is_oa": True, "pdf_url": "https://open.example.org/a.pdf"}]}
+    social = {**work, "doi": "https://doi.org/10.1000/b", "primary_topic": {"domain": {"display_name": "Social Sciences"}}}
+    pages = []
+
+    def fake(url, **kwargs):
+        pages.append(url)
+        body = {"meta": {"count": 101}, "results": [work] if "page=1" in url.split("&")[-1] else [social]}
+        return FetchResult(json.dumps(body).encode(), 200, url, "application/json")
+    monkeypatch.setattr(sources, "fetch_result", fake)
+    rows = sources.openalex_items(2024, ["0local"], skip_hosts=("blocked.example.org",))
+    assert len(pages) == 2 and [r["doi"] for r in rows] == ["10.1000/a"]
+    assert rows[0]["local_authors"] == ["Example, Anna Maria"] and rows[0]["units"] == ["Dept of Biomedicine"]
+    assert rows[0]["oa_pdfs"] == ["https://open.example.org/a.pdf"]

@@ -29,11 +29,14 @@ def screen(text: str | None, cfg, local: bool = True, meta: dict | None = None) 
     text = normalise(text)
     if not text:
         out = {"category": "N", "has_text": False}
-        if "europepmc_ack" in (meta.get("sources") or []):
-            # Europe PMC matched a facility acknowledgement but no full text was obtained
-            # (2025: two preprints thanking the Cell Imaging and Cytometry Core sat here)
-            out.update(priority="check", score=cfg.score["check"],
-                       score_reasons=["Europe PMC acknowledgement match; full text unavailable"])
+        # Europe PMC matched the facility or its instruments but no full text was obtained
+        # (2025: two preprints thanking the Cell Imaging and Cytometry Core sat here)
+        for source, what in (("europepmc_ack", "acknowledgement match"),
+                             ("europepmc_text", "full-text match (facility or instrument name)")):
+            if source in (meta.get("sources") or []):
+                out.update(priority="check", score=cfg.score["check"],
+                           score_reasons=[f"Europe PMC {what}; full text unavailable"])
+                break
         return out
     ack, ack_affil, ack_flowing, elsewhere = [], [], [], []
     thanks = [x for x in sentences(text) if _acknowledging(x)]
@@ -229,7 +232,7 @@ def _score(r, meta, cfg):
         fields = meta.get("fields") or []
         if fields and not any(f.startswith(cfg.life_science_fields) for f in fields):
             score += add("non_life_science_field")
-        if (meta.get("type") or "").startswith("A2") or cfg.review_title.search(meta.get("title") or ""):
+        if (meta.get("type") or "").startswith(("A2", "review")) or cfg.review_title.search(meta.get("title") or ""):
             score += add("review")
     doi = meta.get("doi") or ""
     if doi.startswith(cfg.preprint_prefixes):

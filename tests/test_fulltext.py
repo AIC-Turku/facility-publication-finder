@@ -153,6 +153,17 @@ def test_preprint_full_text_via_europepmc_ppr_id(monkeypatch):
     assert r.source == "europepmc" and r.text == article
 
 
+def test_europe_pmc_is_not_asked_for_text_it_never_serves(monkeypatch):
+    from facility_pubs import fulltext
+    asked = []
+    monkeypatch.setattr(fulltext.sources, "europepmc_text", lambda i: asked.append(i))
+    monkeypatch.setattr(fulltext, "crossref_text_links", lambda doi: [])
+    fulltext.resolve_text({"doi": "10.1000/a", "pmcid": "PMC1", "epmc_id": "PPR1", "open_access": False})
+    assert asked == ["PPR1"]                       # the preprint is still tried
+    fulltext.resolve_text({"doi": "10.1000/a", "pmcid": "PMC1"})
+    assert asked == ["PPR1", "PMC1"]
+
+
 def test_a_publisher_link_is_really_downloaded(monkeypatch):
     """Through the download function itself (once two functions shared its name: endless recursion)."""
     from facility_pubs import fulltext

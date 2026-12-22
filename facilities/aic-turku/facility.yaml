@@ -13,20 +13,26 @@ facility:
   instrument_database: https://github.com/AIC-Turku/AIC-Turku-database
 
 # Local publication repositories: the candidate backbone (every DOI-bearing record of the
-# year is screened). Adapters: dspace7 (DSpace 7 REST, e.g. UTUPub) and pure_oai (Pure
-# OAI-PMH, e.g. Åbo Akademi). A new adapter is one small function in sources.py.
+# year is screened). Adapters: dspace7 (DSpace 7 REST, e.g. UTUPub), pure_oai (Pure
+# OAI-PMH, e.g. Åbo Akademi) and openalex (any institution with a ROR id). A new adapter is one small function in sources.py.
 institutional_sources:
   - name: utupub
     adapter: dspace7
     base_url: https://www.utupub.fi/server/api
     query: "dc.year.issued:{year} AND dc.relation.doi:[* TO *]"
     science_fields_only: true      # Finnish field-of-science codes (see institutional_fields)
+    optional: true                 # blocked by a browser check since 12/2026: warn and go on
   - name: abo
     adapter: pure_oai
     base_url: https://research.abo.fi/ws/oai
     set: "publications:year{year}"
     file_prefix: https://research.abo.fi/ws/files/
     author_list_complete: false    # OAI creators are not the institution's local-author list
+  - name: openalex                 # also lists the UTUPub records (149 of 150 sampled for 2025)
+    adapter: openalex
+    institutions: [05vghhr25, 029pk6x14, 05dbzj528]   # ROR: Univ. of Turku, Åbo Akademi, Turku Univ. Hospital
+    science_fields_only: true      # leaves out papers whose main topic is social science
+    skip_hosts: [www.utupub.fi]    # blocked (see above); remove when the library allows the tool
 
 # Author-affiliation lines (postal addresses) are not acknowledgements.
 postal_patterns: \bFI-?\s?\d{5}\b|\b20[0-9]{3} (Turku|Åbo|Abo)\b|Tykistökatu|Artillerigatan
@@ -68,6 +74,40 @@ europepmc_search_terms:
   - Institute of Biomedicine Imaging Centre
   - Institute of Biomedicine Imaging Center
 europepmc_grant_numbers: ["359073", "358879", "367582", "367577"]
+
+# Searched in the whole text of papers with one of these affiliations (Europe PMC). Plain
+# phrases, not patterns. 2021-2025: with the search above, 109 of the 199 confirmed papers
+# instead of 70, for ~20 more candidates a year. Add a new instrument here as well.
+europepmc_affiliations: [Turku, Abo Akademi, Åbo Akademi]
+europepmc_fulltext_terms:
+  - Cell Imaging and Cytometry
+  - Cell Imaging Core
+  - Advanced Imaging Core
+  - Turku Bioimaging
+  - Medisiina Imaging
+  - Euro-BioImaging
+  - LSM 880
+  - LSM880
+  - Marianas
+  - CSU-W1
+  - CSUW1
+  - Intelligent Imaging Innovations
+  - SlideBook
+  - Airyscan
+  - Stellaris
+  - OMX
+  - Abberior
+  - BC43
+  - Nanoimager
+  - THUNDER imager
+  - Axio Zoom
+  - AxioZoom
+  - eSight
+  - CrestOptics
+  - Lambert Instruments
+  - Eclipse Ti2
+  - LSM 780
+  - LSM780
 
 # A facility-name match inside one of these contexts is NOT evidence of use.
 false_positive_contexts:

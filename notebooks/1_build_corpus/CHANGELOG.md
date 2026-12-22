@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [1.1.0] - 2026-12-22
+
+### Added
+- OpenAlex as a source of candidate papers (it lists the UTUPub records), with an optional free key
+  read from Colab's Secrets; Europe PMC full-text search for facility and instrument names.
+
+### Fixed
+- UTUPub blocking automated clients no longer stops the run: a warning, and the other sources are used.
+- A run interrupted while saving can always be continued.
+- Papers whose text comes from a publisher link are read: they used to fail and were left out.
+
 ## [1.0.0] - 2026-10-01
 
 ### Added

@@ -17,3 +17,14 @@ def empty_confirmed_papers(monkeypatch, tmp_path_factory):
     folder = tmp_path_factory.mktemp("papers")
     monkeypatch.setattr(papers, "papers_dir", lambda facility=None: folder)
     return folder
+
+
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch):
+    """A test that forgets to replace a network call can never reach a real server."""
+    import socket
+
+    def refused(*args, **kwargs):
+        raise AssertionError("tests must not use the network")
+    monkeypatch.setattr(socket, "getaddrinfo", refused)
+    monkeypatch.setattr(socket.socket, "connect", refused)

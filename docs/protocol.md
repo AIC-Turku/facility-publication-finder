@@ -71,8 +71,9 @@ acknowledges the facility and cites the grant.
 ## 4. Pipeline (what the code does)
 
 1. **Candidates** (`candidates.py`, `sources.py`): every DOI-bearing record of the year in the
-   facility's institutional repositories (`institutional_sources`: adapters `dspace7` and
-   `pure_oai`), plus Europe PMC acknowledgement/methods hits for the facility names and grants
+   facility's institutional repositories (`institutional_sources`: adapters `dspace7`, `openalex` and
+   `pure_oai`), plus Europe PMC hits: facility names and grants in acknowledgements/methods, and
+   facility or instrument names anywhere in papers with a local affiliation (`europepmc_fulltext_terms`)
    (journal papers and preprints, any affiliation). Snapshot: `<data>/<year>/universe.json`.
 2. **Full text** (`fulltext.py`): repository text, deposited PDF, Europe PMC (PMC or preprint),
    Crossref full-text links; OpenAlex only with `OPENALEX_API_KEY`. A text must look like an
@@ -138,6 +139,10 @@ a 95 % Wilson interval.
 | generic microscopy keywords | half of all papers | far too broad |
 | corresponding e-mail at a local domain as a gate | only 30 of 40 have one | signal, never a gate |
 | Europe PMC acknowledgement search alone | 12 of 40 | third net, not a backbone |
+| + Europe PMC full-text search (instrument or facility name, local affiliation) | 2021-2025: 109 of 199 confirmed papers instead of 70, ~20 more candidates a year; 2025: 3 papers outside the other sources, 1 flagged and already confirmed under 2024; 2024 from Europe PMC alone: 29 papers to validate, 10 acknowledging the facility | added |
+| OpenAlex, by institution (ROR) | 2025: all 40 confirmed papers, 149 of 150 sampled UTUPub records; 2022-2024: 92 of 118 (the rest mostly preprints merged into the journal version, or another year); 13 s a year. The rules without UTUPub at all: 34 of 40 (36 with it), 2 of them new; the 7 flagged papers lost all lack an open text elsewhere | **added**: stands in for UTUPub while it is blocked |
+| every Europe PMC paper with a Turku affiliation (2025) | 647 papers outside the other sources, only 3 naming an instrument | not added |
+| check-list length (2025) | the 2 rule misses with text are 70th and 103rd among unflagged papers | the default of 200 covers both |
 | Europe PMC methods search for host-institute names | 39 extra papers, none real (software citations) | not added |
 | embedding check list, held out | 2024: top 200 held 19 of 20 known papers with text (TF-IDF 20, term count 17), all 4 rule misses in the top 125; 2025: top 200 held 37 of 38, the 2 rule misses at 110 and 146 | **in the protocol** |
 | LLM second opinion (3B on CPU) | works; ~2.5 min per paper; says "yes" where rules say "likely" | removed (not benchmarked; heavy) |
@@ -151,6 +156,12 @@ among flagged papers 0.98 (0.90–1.00) counting "likely" as use, 0.67 (0.53–0
 
 Data access:
 * UTUPub returns 403 to Python's default user agent: send a browser-like `User-Agent`.
+* Since at least December 2026 the UTUPub REST API answers cloud machines with a Cloudflare browser
+  check (`cf-mitigated: challenge`). The sweep warns, uses the other sources and keeps the papers of
+  earlier harvests (`optional: true` in facility.yaml). Do not work around it: ask the
+  library to allow the tool, or to confirm the OAI-PMH endpoint (`/server/oai/request`) as the route.
+* Europe PMC answers HTTP 500 for the full text of papers that are not open access: skip those
+  (`isOpenAccess`), retrying costs ~10 s each.
 * UTUPub query that works: `dc.year.issued:Y AND dc.relation.doi:[* TO *]`.
 * UTUPub `dc.okm.affiliatedauthor` holds placeholder "Dataimport, …" entries: filter them.
 * Pure OAI file links sit in `<dc:identifier type="...">` (with an attribute).

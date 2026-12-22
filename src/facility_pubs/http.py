@@ -7,7 +7,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 USER_AGENT = "Mozilla/5.0 (compatible; facility-publication-finder/0.1)"
 
@@ -87,6 +87,9 @@ def fetch_result(url, timeout=60, tries=3, data=None, headers=None):
                 content_type=exc.headers.get_content_type() if exc.headers else None,
                 error=f"http_{exc.code}",
             )
+            if exc.headers and exc.headers.get("cf-mitigated") == "challenge":
+                # the site wants a browser with JavaScript; retrying cannot help
+                return replace(last, error="bot_challenge")
             if exc.code in (401, 403, 404, 410):
                 return last
             if exc.code == 429:
@@ -101,7 +104,8 @@ def fetch_result(url, timeout=60, tries=3, data=None, headers=None):
                     with _LOCK:
                         _EXHAUSTED.add(host)
                     return FetchResult(None, 429, last.final_url, last.content_type, "host_exhausted")
-                time.sleep(_retry_after_seconds(exc.headers, 10 * (attempt + 1)))
+                if attempt + 1 < tries:
+                    time.sleep(_retry_after_seconds(exc.headers, 10 * (attempt + 1)))
                 continue
         except urllib.error.URLError as exc:
             last = FetchResult(None, None, url, None, f"url_error:{exc.reason}")
@@ -109,7 +113,8 @@ def fetch_result(url, timeout=60, tries=3, data=None, headers=None):
             last = FetchResult(None, None, url, None, "timeout")
         except Exception as exc:
             last = FetchResult(None, None, url, None, f"{type(exc).__name__}:{exc}")
-        time.sleep(2 ** attempt)
+        if attempt + 1 < tries:  # no wait after the last attempt
+            time.sleep(2 ** attempt)
     return last or FetchResult(None, None, url, None, "unknown_error")
 
 

@@ -65,8 +65,8 @@ validated papers; when writing to authors, say where the address comes from and 
 ## How a paper is found
 
 * **Candidates**: every DOI-bearing record of the year in the institutional repositories (DSpace 7
-  or Pure OAI-PMH; UTUPub and Åbo Akademi for AIC) and Europe PMC hits for the facility names and
-  grant numbers.
+  or Pure OAI-PMH; UTUPub and Åbo Akademi for AIC) and in OpenAlex for the institutions, and Europe
+  PMC hits for the facility names, grant numbers and instruments.
 * **Full text**: repository text or PDF, Europe PMC, Crossref links; it must belong to the paper.
 * **Rules** (plain term search): acknowledgements (current and historical names, grants),
   instrument models and their component fingerprints (scanner, cameras, lasers, software),

@@ -4,8 +4,12 @@ from facility_pubs import http
 
 
 class _Headers:
-    def __init__(self, content_type="text/plain"):
+    def __init__(self, content_type="text/plain", **headers):
         self._content_type = content_type
+        self._headers = headers
+
+    def get(self, name, default=None):
+        return self._headers.get(name.replace("-", "_"), default)
 
     def get_content_type(self):
         return self._content_type
@@ -116,3 +120,28 @@ def test_openalex_is_not_called_without_a_key(monkeypatch):
     monkeypatch.setattr(fulltext, "openalex_oa_locations",
                         lambda *a, **k: (_ for _ in ()).throw(AssertionError("OpenAlex called")))
     assert fulltext.resolve_text({"doi": "10.1000/x"}).text is None
+
+
+def test_a_browser_challenge_is_named_and_never_retried(monkeypatch):
+    calls = []
+
+    def challenged(request, timeout):
+        calls.append(1)
+        raise urllib.error.HTTPError(request.full_url, 403, "Forbidden",
+                                     _Headers("text/html", cf_mitigated="challenge"), None)
+
+    monkeypatch.setattr(http.urllib.request, "urlopen", challenged)
+    assert http.fetch_result("https://repository.example.org/api").error == "bot_challenge"
+    assert len(calls) == 1
+
+
+def test_no_wait_after_the_last_attempt(monkeypatch):
+    waits = []
+
+    def broken(request, timeout):
+        raise urllib.error.URLError("down")
+
+    monkeypatch.setattr(http.urllib.request, "urlopen", broken)
+    monkeypatch.setattr(http.time, "sleep", waits.append)
+    assert not http.fetch_result("https://example.org/x", tries=3).ok
+    assert waits == [1, 2]

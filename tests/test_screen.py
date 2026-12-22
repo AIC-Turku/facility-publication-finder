@@ -484,3 +484,9 @@ def test_private_staff_thanked_only_in_private_view(cfg):
     assert "facility staff thanked" not in " ".join(r["score_reasons"])
     assert "+4 facility staff thanked" in r["private"]["reasons"]
     assert "_private_staff_thanked" not in r
+
+
+def test_europe_pmc_fulltext_match_without_text_is_a_check():
+    from facility_pubs.config import load
+    r = screen("", load(), meta={"sources": ["europepmc_text"]})
+    assert r["priority"] == "check" and "full text unavailable" in r["score_reasons"][0]

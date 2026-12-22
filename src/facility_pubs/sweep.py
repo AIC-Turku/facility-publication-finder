@@ -7,7 +7,9 @@ Colab disconnect) resumes where it stopped.
 import gzip
 import hashlib
 import json
+import os
 import sys
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -24,11 +26,62 @@ def _log(*a):
     print(*a, file=sys.stderr, flush=True)
 
 
+def replace_file(path, write):
+    """Write through a temporary file, then rename: an interrupted save never leaves a
+    truncated file behind (on Drive a Colab disconnect mid-save is common)."""
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    with open(tmp, "wb") as f:
+        write(f)
+    os.replace(tmp, path)
+
+
+def _read_rows(path):
+    """Rows of a JSON-lines file. A broken last line (a disconnect mid-write) is ignored: that
+    paper is simply screened again. A broken line anywhere else is an error."""
+    lines = [(n, s) for n, s in enumerate(Path(path).read_bytes().split(b"\n"), 1) if s.strip()]
+    rows = []
+    for n, line in lines:
+        try:
+            rows.append(json.loads(line))
+        except ValueError:
+            if n == lines[-1][0]:
+                break
+            raise ValueError(f"{path}, line {n} is damaged: delete that line (the paper is screened "
+                             f"again by the next sweep)") from None
+    return rows
+
+
+def _repair_tail(path):
+    """Make an interrupted JSON-lines file safe to append to: drop a partial last line."""
+    if not path.exists():
+        return
+    data = path.read_bytes()
+    head, _, tail = data.rpartition(b"\n")
+    if not tail:
+        return
+    try:
+        json.loads(tail)
+        fixed = data + b"\n"
+    except ValueError:
+        fixed = head + b"\n" if head else b""
+    replace_file(path, lambda f: f.write(fixed))
+
+
 def collect(year, cfg):
     """Complete local DOI universe plus global acknowledgement/funding leads."""
     science_only = cfg.raw.get("institutional_fields", "science") != "all"
+    failed = {}
     papers = candidates.institutional_universe(year, science_only=science_only,
-                                              institutional_sources=cfg.institutional_sources)
+                                               institutional_sources=cfg.institutional_sources, failed=failed)
+    for name, why in failed.items():
+        _log(f"WARNING: {name} was NOT read, the other sources are used. {why}")
+    if failed and (data_root() / str(year) / "screened.jsonl").exists():
+        # keep what earlier runs found through the source that is unavailable today
+        earlier = [r for r in load_screened(year) if set(failed) & set(r.get("sources") or [])]
+        for r in earlier:
+            for name in r["sources"]:
+                candidates.merge_candidate(papers, {k: r.get(k) for k in ("doi", *META_KEYS)}, name)
+        _log(f"  {len(earlier)} papers kept from the earlier harvest")
     _log(f"Institutional {year}: {len(papers)} DOI records ({' + '.join(sorted(cfg.local_sources))}; "
          f"{'science fields only' if science_only else 'all fields'})")
 
@@ -38,11 +91,15 @@ def collect(year, cfg):
         cfg.raw.get("europepmc_grant_numbers", ()),
     )
     _log(f"Europe PMC acknowledgement search {year}: {len(epmc)} papers")
-    for hit in epmc:
-        candidates.merge_candidate(papers, hit, "europepmc_ack")
-        for key in ("pmcid", "epmc_id"):
-            if hit.get(key):
-                papers[hit["doi"]][key] = hit[key]
+    named = sources.europepmc_fulltext_search(
+        year, cfg.raw.get("europepmc_affiliations", ()), cfg.raw.get("europepmc_fulltext_terms", ()))
+    _log(f"Europe PMC full-text search {year}: {len(named)} papers")
+    for source, hits in (("europepmc_ack", epmc), ("europepmc_text", named)):
+        for hit in hits:
+            candidates.merge_candidate(papers, hit, source)
+            for key in ("pmcid", "epmc_id", "open_access"):
+                if hit.get(key) is not None:
+                    papers[hit["doi"]][key] = hit[key]
     return papers
 
 def _cache_path(year, doi):
@@ -65,12 +122,16 @@ def cached_text_metadata(year, doi):
 
 
 def cached_text(year: int | str, doi: str) -> tuple[str | None, str | None]:
-    """(text, source) from the local full-text cache, or (None, None)."""
+    """(text, source) from the local full-text cache, or (None, None) when it is missing or
+    damaged (an interrupted write): the next sweep then fetches it again."""
     path = _cache_path(year, doi)
     if not path.exists():
         return None, None
-    with gzip.open(path, "rt", encoding="utf-8") as f:
-        src, _, text = f.read().partition("\n")
+    try:
+        with gzip.open(path, "rt", encoding="utf-8") as f:
+            src, _, text = f.read().partition("\n")
+    except (EOFError, gzip.BadGzipFile, zlib.error, UnicodeDecodeError):
+        return None, None
     meta = cached_text_metadata(year, doi)
     return text, meta.get("source") or src
 
@@ -84,8 +145,7 @@ def _store(year, doi, text, src, metadata=None):
     path = _cache_path(year, doi)
     meta_path = _cache_meta_path(year, doi)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with gzip.open(path, "wt", encoding="utf-8") as f:
-        f.write(f"{src}\n{text}")
+    replace_file(path, lambda f: f.write(gzip.compress(f"{src}\n{text}".encode("utf-8", "replace"))))
     meta = {"source": src, **(metadata or {})}
     meta_path.write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
 
@@ -126,11 +186,7 @@ def completed_dois(path, year=None):
     path = Path(path)
     if not path.exists():
         return set()
-    latest = {}
-    for line in path.open(encoding="utf-8"):
-        if line.strip():
-            row = json.loads(line)
-            latest[row["doi"]] = row
+    latest = {row["doi"]: row for row in _read_rows(path)}
     complete = {doi for doi, row in latest.items() if row.get("has_text")}
     if year is None:
         return complete
@@ -192,6 +248,8 @@ def run(year: int, config_path: Path | None = None, workers: int = 4, limit: int
         return row
 
     side = private_dir(year) / "scores.jsonl"
+    for path in (out, side):
+        _repair_tail(path)
     with ThreadPoolExecutor(workers) as ex, out.open("a", encoding="utf-8") as f, \
             side.open("a", encoding="utf-8") as fp:
         for n, row in enumerate(ex.map(work, todo), 1):
@@ -228,13 +286,7 @@ def _split_private(row):
 def load_private(year):
     """{doi: {"score", "priority", "reasons"}} from the private sidecar, or {}."""
     path = private_dir(year) / "scores.jsonl"
-    out = {}
-    if path.exists():
-        for line in path.open(encoding="utf-8"):
-            if line.strip():
-                r = json.loads(line)
-                out[r["doi"]] = r
-    return out
+    return {r["doi"]: r for r in _read_rows(path)} if path.exists() else {}
 
 
 def _acknowledging_authors(exclude_year):
@@ -243,8 +295,7 @@ def _acknowledging_authors(exclude_year):
     for f in data_root().glob("*/screened.jsonl"):
         if f.parent.name == str(exclude_year):
             continue
-        for line in f.open(encoding="utf-8"):
-            r = json.loads(line)
+        for r in _read_rows(f):
             if r.get("category") == "A":
                 names.update(sources.clean_authors(r.get("local_authors")))
     return names
@@ -292,12 +343,10 @@ def rescreen(year: int, config_path: Path | None = None, processes: int | None =
     old_private = load_private(year)
     split = [_split_private(dict(r)) if ok else (dict(r), old_private.get(r["doi"]))
              for r, ok in res]  # rows without cached text keep their previous private entry
-    with path.open("w", encoding="utf-8") as f, \
-            (private_dir(year) / "scores.jsonl").open("w", encoding="utf-8") as fp:
-        for r, priv in split:
-            f.write(json.dumps(r, ensure_ascii=False) + "\n")
-            if priv:
-                fp.write(json.dumps(priv, ensure_ascii=False) + "\n")
+    for target, items in ((path, [r for r, _ in split]),
+                          (private_dir(year) / "scores.jsonl", [p for _, p in split if p])):
+        body = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in items).encode("utf-8")
+        replace_file(target, lambda f, body=body: f.write(body))
     _log(f"re-screened {n}/{len(rows)} papers from the cache")
     return path
 
@@ -311,13 +360,11 @@ def load_screened(year: int) -> list[dict]:
     """
     path = data_root() / str(year) / "screened.jsonl"
     rows = {}
-    for line in path.open(encoding="utf-8"):
-        if line.strip():
-            r = json.loads(line)
-            old = rows.get(r["doi"])
-            if old and old.get("has_text") and not r.get("has_text"):
-                continue
-            rows[r["doi"]] = r
+    for r in _read_rows(path):
+        old = rows.get(r["doi"])
+        if old and old.get("has_text") and not r.get("has_text"):
+            continue
+        rows[r["doi"]] = r
     universe = data_root() / str(year) / "universe.json"
     if universe.exists():
         keep = set(json.loads(universe.read_text(encoding="utf-8")))

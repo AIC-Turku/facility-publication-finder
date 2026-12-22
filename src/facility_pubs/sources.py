@@ -8,15 +8,18 @@ UTUPub (University of Turku, DSpace 7 REST): every research output of the
 Europe PMC: acknowledgement-section search across all open full texts, which
   catches users outside UTU/ÅA and papers not yet self-archived.
 """
+import json
 import re
 import urllib.parse
 import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor
 
-from .http import fetch, get_json
+from .http import fetch, fetch_result, get_json
 from .text import pdf_text
 
 UTUPUB = "https://www.utupub.fi/server/api"
 ABO_OAI = "https://research.abo.fi/ws/oai"
+OPENALEX = "https://api.openalex.org/works"
 EPMC = "https://www.ebi.ac.uk/europepmc/webservices/rest"
 
 # Statistics Finland field-of-science top levels screened by default:
@@ -61,6 +64,16 @@ def _values(metadata: dict, key: str) -> list[str]:
     return [v["value"] for v in metadata.get(key, [])]
 
 
+def _dspace_failure(base_url, page):
+    """Why the repository search stopped, and what to do about it."""
+    r = fetch_result(base_url, tries=1)
+    if r.error == "bot_challenge":
+        return (f"{base_url} asks automated clients to pass a browser check (Cloudflare), so its records "
+                f"cannot be harvested from this machine. Ask the repository's administrators to allow this "
+                f"tool on the REST API, or try from another network. Nothing was changed for this year.")
+    return f"repository search at {base_url} failed on page {page} ({r.error or 'unreadable answer'}): try again later"
+
+
 def utupub_items(year, base_url=UTUPUB, query="dc.year.issued:{year} AND dc.relation.doi:[* TO *]",
                  doi_fields=("dc.relation.doi", "dc.identifier.doi")):
     """All items of a DSpace 7 repository with a DOI issued in `year` (metadata only).
@@ -72,7 +85,7 @@ def utupub_items(year, base_url=UTUPUB, query="dc.year.issued:{year} AND dc.rela
             "dsoType": "ITEM", "size": 100, "page": page})
         d = get_json(f"{base_url}/discover/search/objects?{q}")
         if not d:
-            raise RuntimeError(f"UTUPub search failed on page {page}")
+            raise RuntimeError(_dspace_failure(base_url, page))
         res = d["_embedded"]["searchResult"]
         for o in res["_embedded"]["objects"]:
             it = o["_embedded"]["indexableObject"]
@@ -191,16 +204,91 @@ def abo_text(files):
     return None
 
 
+# -------------------------------------------------------------------- OpenAlex
+OPENALEX_TYPES = "article|review|preprint|book-chapter|conference-paper|letter"  # not abstracts, datasets, errata
+
+
+def openalex_items(year, institutions, *, science_only=True, skip_hosts=(), api_key=None):
+    """Papers of `year` with an author at one of the institutions (ROR ids), from OpenAlex.
+
+    One hundred per page, first 10,000 only: that is the paging open to users without a key. A free
+    key (OPENALEX_API_KEY) gives ten times the daily budget. science_only drops papers whose main
+    topic is in the social sciences. skip_hosts: PDF links there are left out."""
+    rors = {r.rsplit("/", 1)[-1] for r in institutions}
+    params = {"filter": f"institutions.ror:{'|'.join(sorted(rors))},publication_year:{year},type:{OPENALEX_TYPES}",
+              "per-page": 100, "select": "doi,title,type,primary_topic,primary_location,locations,authorships"}
+    if api_key:
+        params["api_key"] = api_key
+
+    def fetch_page(page):
+        r = fetch_result(f"{OPENALEX}?{urllib.parse.urlencode({**params, 'page': page})}", timeout=90)
+        if not r.ok:
+            hint = "" if api_key else " (a free key, OPENALEX_API_KEY, raises the daily budget)"
+            raise RuntimeError(f"OpenAlex search failed on page {page}: {r.error}{hint}")
+        return json.loads(r.body)
+
+    first = fetch_page(1)
+    count = first["meta"]["count"]
+    if count > 10000:
+        raise RuntimeError(f"OpenAlex lists {count} papers for {year}, more than the 10,000 it pages "
+                           f"through: name fewer institutions in facility.yaml")
+    with ThreadPoolExecutor(4) as pool:
+        pages = [first, *pool.map(fetch_page, range(2, (count + 99) // 100 + 1))]
+    return [_openalex_row(w, year, rors, skip_hosts) for data in pages for w in data["results"]
+            if w.get("doi") and not (science_only and _topic_domain(w) == "Social Sciences")]
+
+
+def _topic_domain(work):
+    return ((work.get("primary_topic") or {}).get("domain") or {}).get("display_name")
+
+
+def _openalex_row(work, year, rors, skip_hosts):
+    local = [a for a in work.get("authorships") or []
+             if any((i.get("ror") or "").rsplit("/", 1)[-1] in rors for i in a.get("institutions") or [])]
+    pdfs = [loc["pdf_url"] for loc in work.get("locations") or [] if loc.get("is_oa") and loc.get("pdf_url")]
+    return {
+        "doi": _norm_doi(work["doi"]),
+        "title": work.get("title") or "",
+        "journal": ((work.get("primary_location") or {}).get("source") or {}).get("display_name") or "",
+        "year": year,
+        "type": work.get("type") or "",
+        "local_authors": [_last_first((a.get("author") or {}).get("display_name")) for a in local],
+        "units": sorted({u for a in local for u in a.get("raw_affiliation_strings") or []}),
+        "oa_pdfs": [u for u in dict.fromkeys(pdfs) if urllib.parse.urlsplit(u).netloc not in skip_hosts],
+    }
+
+
+def _last_first(name):
+    """"Anna Maria Example" -> "Example, Anna Maria", the form the repositories use."""
+    first, _, last = (name or "").strip().rpartition(" ")
+    return f"{last}, {first}" if first else last
+
+
 # ------------------------------------------------------------------ Europe PMC
 def europepmc_ack_search(year, names, grants=(), *, timeout=60, max_pages=20,
                            page_size=1000):
-    """Facility/funding search with bounded cursor pagination."""
+    """Papers whose acknowledgement, funding or methods sections name the facility."""
     terms = " OR ".join(f'ACK_FUND:"{n}" OR METHODS:"{n}"' for n in names)
     query = f"(({terms}) AND (ACK_FUND:Turku OR METHODS:Turku OR AFF:Turku))"
     if grants:
         query += " OR " + " OR ".join(f'ACK_FUND:"{g}"' for g in grants)
-    query = f"({query}) AND PUB_YEAR:{year}"
+    return _europepmc_rows(f"({query}) AND PUB_YEAR:{year}", year, timeout, max_pages, page_size)
 
+
+def europepmc_fulltext_search(year, affiliations, terms, *, timeout=60, max_pages=20, page_size=1000):
+    """Papers with a local affiliation whose text names a facility instrument or the facility.
+
+    Europe PMC also searches papers whose text it does not hand out, so this reaches papers no
+    other source has text for."""
+    if not (affiliations and terms):
+        return []
+    anyof = lambda values: " OR ".join(f'"{v}"' for v in values)
+    query = f"AFF:({anyof(affiliations)}) AND ({anyof(terms)}) AND PUB_YEAR:{year}"
+    return _europepmc_rows(query, year, timeout, max_pages, page_size)
+
+
+def _europepmc_rows(query, year, timeout, max_pages, page_size):
+    """Candidate rows of a Europe PMC query, with bounded cursor pagination."""
     hits, cursor, pages = [], "*", 0
     page_size = max(1, min(int(page_size), 1000))
     while cursor and pages < int(max_pages):
@@ -215,7 +303,7 @@ def europepmc_ack_search(year, names, grants=(), *, timeout=60, max_pages=20,
         d = get_json(f"{EPMC}/search?{q}", timeout=timeout)
         if not d:
             # never return silently truncated results: 8 papers in 2025 came only from here
-            raise RuntimeError(f"Europe PMC acknowledgement search failed after {len(hits)} hits")
+            raise RuntimeError(f"Europe PMC search failed after {len(hits)} hits")
         page = d.get("resultList", {}).get("result", [])
         hits += page
         nxt = d.get("nextCursorMark")
@@ -232,6 +320,7 @@ def europepmc_ack_search(year, names, grants=(), *, timeout=60, max_pages=20,
         "pmcid": h.get("pmcid"),
         # preprints have no PMCID; their full text is served under the PPR id
         "epmc_id": h.get("id") if h.get("source") == "PPR" else None,
+        "open_access": h.get("isOpenAccess") != "N",
         "year": year,
     } for h in hits if h.get("doi")]
     if truncated:
@@ -267,6 +356,7 @@ def europepmc_lookup_doi(doi):
         "doi": _norm_doi(hit.get("doi") or doi),
         "pmcid": hit.get("pmcid"),
         "epmc_id": hit.get("id") if hit.get("source") == "PPR" else None,
+        "open_access": hit.get("isOpenAccess") != "N",
         "title": hit.get("title", ""),
         "journal": hit.get("journalTitle", ""),
     }
@@ -302,7 +392,6 @@ def website_list(year, page_url, core_slug):
     ajax = ajax.group(1).replace("\\/", "/") if ajax else "https://bioscience.fi/wp-admin/admin-ajax.php"
     body = urllib.parse.urlencode({"action": "load_publications_by_year", "security": nonce,
                                    "year": year, "core": core_slug}).encode()
-    import json
     resp = json.loads(opener.open(urllib.request.Request(ajax, data=body, headers=ua), timeout=60).read())
     h = resp["data"]["html"]
     return sorted({_norm_doi(d) for d in re.findall(r'doi\.org/(10\.[^"\s<>]+)', h)})

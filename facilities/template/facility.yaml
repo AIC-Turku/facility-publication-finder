@@ -16,7 +16,8 @@ facility:
   instrument_database: ""
 
 # Local publication repositories: every DOI-bearing record of the year is screened.
-# Adapters: dspace7 (DSpace 7 REST) and pure_oai (Pure OAI-PMH). Remove what you do not have.
+# Adapters: dspace7 (DSpace 7 REST), pure_oai (Pure OAI-PMH) and openalex (any institution with a
+# ROR id, see ror.org). Remove what you do not have.
 institutional_sources:
   - name: repository                 # FILL IN: short name, shown in the sheets
     adapter: dspace7
@@ -29,6 +30,9 @@ institutional_sources:
   #   base_url: https://research.example.edu/ws/oai
   #   set: "publications:year{year}"
   #   author_list_complete: false
+  # - name: openalex
+  #   adapter: openalex
+  #   institutions: [00example00]    # ROR ids
 
 institutional_fields: all            # "science" applies the field-of-science gate above
 
@@ -41,6 +45,12 @@ acknowledgement_patterns:
 europepmc_search_terms:
   - Example Imaging Facility
 europepmc_grant_numbers: []          # infrastructure grant numbers users are asked to quote
+
+# FILL IN: facility and instrument names (plain phrases) searched in the whole text of papers
+# with one of these affiliations (Europe PMC).
+europepmc_affiliations: [Example University]
+europepmc_fulltext_terms:
+  - Example Imaging Facility
 
 # A facility-name match in these contexts is not evidence of use.
 false_positive_contexts:

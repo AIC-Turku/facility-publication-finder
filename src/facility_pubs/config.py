@@ -121,7 +121,7 @@ REQUIRED = ("facility", "institutional_sources", "acknowledgement_patterns", "fa
             "generic_imaging_facility", "not_light_microscopy", "score", "life_science_fields",
             "life_science_units", "review_title", "dataset_doi_prefixes", "preprint_doi_prefixes",
             "other_institution", "local_email_domains", "europepmc_search_terms")
-ADAPTERS = ("dspace7", "pure_oai")
+ADAPTERS = ("dspace7", "pure_oai", "openalex")
 
 
 def _validate(raw: dict, path: Path) -> None:
@@ -151,6 +151,9 @@ def _validate(raw: dict, path: Path) -> None:
 def load(path: Path | str | None = None) -> "Config":
     """The facility's rules, compiled. Raises ValueError on a missing or invalid setting."""
     path = Path(path or config_path())
+    if not path.is_file():
+        raise SystemExit(f"no facility settings at {path}: check --facility / PUBS_FACILITY "
+                         f"(a folder name under facilities/, or a path)")
     raw = yaml.safe_load(path.read_text(encoding="utf-8"))
     _validate(raw, path)
     fp = raw["false_positive_contexts"]
