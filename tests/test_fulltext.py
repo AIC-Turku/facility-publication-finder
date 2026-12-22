@@ -151,3 +151,15 @@ def test_preprint_full_text_via_europepmc_ppr_id(monkeypatch):
     monkeypatch.setattr(fulltext, "crossref_text_links", lambda doi: [])
     r = fulltext.resolve_text({"doi": "10.1101/2025.00.00.000009"})
     assert r.source == "europepmc" and r.text == article
+
+
+def test_a_publisher_link_is_really_downloaded(monkeypatch):
+    """Through the download function itself (once two functions shared its name: endless recursion)."""
+    from facility_pubs import fulltext
+    from facility_pubs.http import FetchResult
+    page = "<html><body>doi 10.1000/a " + "We imaged cells on a confocal microscope. " * 200 + "</body></html>"
+    monkeypatch.setattr(fulltext, "fetch_result", lambda url, **k: FetchResult(page.encode(), 200, url, "text/html"))
+    monkeypatch.setattr(fulltext.sources, "europepmc_lookup_doi", lambda doi: None)
+    monkeypatch.setattr(fulltext, "crossref_text_links", lambda doi: [{"url": "https://publisher.example.org/a"}])
+    result = fulltext.resolve_text({"doi": "10.1000/a"})
+    assert result.source == "crossref_fulltext" and "confocal microscope" in result.text

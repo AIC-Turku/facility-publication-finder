@@ -54,7 +54,7 @@ def _html_text(value):
     return value.strip() or None
 
 
-def _download_text(url, timeout=90):
+def _download(url, timeout=90):
     """Download and validate article-like text with explicit failure provenance."""
     fetched = fetch_result(url, timeout=timeout)
     if not fetched.ok:
@@ -95,8 +95,8 @@ def _download_text(url, timeout=90):
 
 
 def _download_text(url):
-    """Compatibility wrapper returning only validated text."""
-    return _download_text(url).text
+    """The validated article text at `url`, or None."""
+    return _download(url).text
 
 
 def crossref_landing_url(doi):
