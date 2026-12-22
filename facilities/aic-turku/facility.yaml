@@ -14,7 +14,8 @@ facility:
 
 # Local publication repositories: the candidate backbone (every DOI-bearing record of the
 # year is screened). Adapters: dspace7 (DSpace 7 REST, e.g. UTUPub), pure_oai (Pure
-# OAI-PMH, e.g. Åbo Akademi) and openalex (any institution with a ROR id). A new adapter is one small function in sources.py.
+# OAI-PMH, e.g. Åbo Akademi) and openalex (any institution with a ROR id).
+# A new adapter is one small function in sources.py.
 institutional_sources:
   - name: utupub
     adapter: dspace7

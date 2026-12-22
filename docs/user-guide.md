@@ -105,7 +105,7 @@ This folder is the **working-data folder**: you choose it in step 3 of both note
 ## Part B · Build a year (notebook 1)
 
 Once per year, and again the following spring (repositories fill up with a delay). It takes
-about an hour per year; it can be interrupted and continued.
+about an hour per year (several hours while UTUPub blocks automated clients); it can be interrupted and continued.
 
 ### B1. Open the notebook and choose a GPU
 
@@ -169,7 +169,8 @@ about an hour per year; it can be interrupted and continued.
     name: Advanced Imaging Core (AIC), Turku Bioscience Centre
       source utupub: dspace7 https://www.utupub.fi/server/api
       source abo: pure_oai https://research.abo.fi/ws/oai
-      12 acknowledgement patterns, 25 instruments, 21 techniques, e-mail domains utu.fi, abo.fi, tuks.fi
+      source openalex: openalex 05vghhr25, 029pk6x14, 05dbzj528
+      12 acknowledgement patterns, 26 instruments, 21 techniques, e-mail domains utu.fi, abo.fi, tuks.fi
       576 confirmed papers in /content/code/facilities/aic-turku/papers
     ```
 
@@ -191,8 +192,10 @@ about an hour per year; it can be interrupted and continued.
 
 12. Run **5. Fetch, screen and embed**. For each year it prints `=================== 2025` and its
     progress:
-    * the candidate papers found (institutional repositories, Europe PMC);
-    * fetching and reading their full texts (the longest part, ~40–60 min per year);
+    * the candidate papers found (institutional repositories, OpenAlex, Europe PMC). A warning that
+      `utupub` was NOT read is expected while UTUPub blocks automated clients;
+    * fetching and reading their full texts (the longest part, ~40–60 min per year, several hours
+      without UTUPub);
     * then the embedding of every built year.
 13. **Keep the tab open** and come back now and then (Colab may stop a session nobody looks at).
     You can use other tabs meanwhile.

@@ -34,7 +34,7 @@ def cmd_check_facility(a) -> None:
     cfg = load()
     print(f"facility folder: {facility_dir()}\nname: {cfg.raw['facility']['name']}")
     for src in cfg.institutional_sources:
-        print(f"  source {src['name']}: {src.get('adapter')} {src.get('base_url')}")
+        print(f"  source {src['name']}: {src.get('adapter')} {src.get('base_url') or ', '.join(src.get('institutions', []))}")
     print(f"  {len(cfg.acknowledgement)} acknowledgement patterns, {len(cfg.instruments)} instruments, "
           f"{len(cfg.techniques)} techniques, e-mail domains {', '.join(cfg.email_domains)}")
     papers = load_papers()

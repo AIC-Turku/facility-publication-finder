@@ -30,7 +30,7 @@ from functools import lru_cache
 import numpy as np
 
 from .config import data_root
-from .sweep import cached_text, load_screened
+from .sweep import cached_text, load_screened, replace_file
 from .text import normalise, sentences
 
 DEFAULT_MODEL = "BAAI/bge-small-en-v1.5"
@@ -144,20 +144,10 @@ def _load_store(name, model):
     return _load(store_path(name, model), model)
 
 
-def _replace(path, write):
-    """Write through a temporary file, then rename: an interrupted save never leaves a
-    truncated file behind (on Drive a Colab disconnect mid-save is common)."""
-    import os
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    with open(tmp, "wb") as f:
-        write(f)
-    os.replace(tmp, path)
-
-
 def _save(path, store, model):
     path.parent.mkdir(parents=True, exist_ok=True)
     dois = sorted(store)
-    _replace(path, lambda f: np.savez_compressed(
+    replace_file(path, lambda f: np.savez_compressed(
         f, dois=np.array(dois, dtype=str), vectors=np.array([store[d][0] for d in dois], dtype=np.float32),
         texts=np.array([store[d][1] for d in dois], dtype=str), model=np.array(model)))
 
@@ -210,7 +200,7 @@ def _known_text(r):
             if not _EXHAUSTED:  # a host out of budget is not evidence that there is no text
                 none.touch()
             return None
-        _replace(kpath, lambda f: f.write(gzip.compress(f"{res.source}\n{res.text}".encode())))
+        replace_file(kpath, lambda f: f.write(gzip.compress(f"{res.source}\n{res.text}".encode())))
         return res.text
     except Exception:  # noqa: BLE001 - truncated cache file, network error, ...
         return None

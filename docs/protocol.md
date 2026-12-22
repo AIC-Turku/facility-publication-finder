@@ -44,7 +44,7 @@ anything private.
 * **The confirmed papers are the known set**: the benchmark for each year and the seed set of the
   embedding ranking. They grow with every validation round.
 * **Private inputs never change published or validated outputs**; they only add a private score
-  (`data/<year>/private/`).
+  (kept in `PUBS_PRIVATE`).
 * **Measured defaults win over plausible ones.** A new source or resolver stays optional until it
   has shown extra facility papers on a real year.
 * AIC-specific (owner's decisions): the Institute of Biomedicine Imaging Center and the Medisiina
@@ -76,7 +76,7 @@ acknowledges the facility and cites the grant.
    facility or instrument names anywhere in papers with a local affiliation (`europepmc_fulltext_terms`)
    (journal papers and preprints, any affiliation). Snapshot: `<data>/<year>/universe.json`.
 2. **Full text** (`fulltext.py`): repository text, deposited PDF, Europe PMC (PMC or preprint),
-   Crossref full-text links; OpenAlex only with `OPENALEX_API_KEY`. A text must look like an
+   Crossref full-text links, open PDFs listed by OpenAlex (more with `OPENALEX_API_KEY`). A text must look like an
    article and belong to the paper (its DOI or ≥ 50 % of the title words). Cached in
    `<data>/cache/`. A row with text is never downgraded by a failed re-fetch.
 3. **Screen** (`screen.py`, patterns in `facility.yaml`): acknowledgement, instrument models,
@@ -125,8 +125,9 @@ a 95 % Wilson interval.
 6. Still AIC-specific in the code (optional parts): the OpenIRIS bookings import (resource map in
    `facility.yaml` `openiris_resources`) and the facility-website importer (`import-website`, a
    WordPress page).
-7. A repository platform other than DSpace 7 or Pure OAI-PMH needs one adapter function in
-   `sources.py` and a branch in `candidates.institutional_universe`.
+7. Without a DSpace 7 or Pure OAI-PMH repository, use the `openalex` adapter; another platform needs
+   one adapter function in `sources.py`, a branch in `candidates._source_items` and its name in
+   `config.ADAPTERS`.
 
 ## 6. What was measured (AIC, 2025, 40 papers on the facility website)
 
@@ -146,7 +147,7 @@ a 95 % Wilson interval.
 | Europe PMC methods search for host-institute names | 39 extra papers, none real (software citations) | not added |
 | embedding check list, held out | 2024: top 200 held 19 of 20 known papers with text (TF-IDF 20, term count 17), all 4 rule misses in the top 125; 2025: top 200 held 37 of 38, the 2 rule misses at 110 and 146 | **in the protocol** |
 | LLM second opinion (3B on CPU) | works; ~2.5 min per paper; says "yes" where rules say "likely" | removed (not benchmarked; heavy) |
-| plan runner, extra discovery channels (Crossref awards, DataCite, OpenAlex), ORCID user recall | no extra facility papers measured (OpenAlex untestable without a key) | removed |
+| plan runner, extra discovery channels (Crossref awards, DataCite), ORCID user recall | no extra facility papers measured | removed |
 
 Rules on 2025: recall against the website list 36/40 = 0.90 (95 % CI 0.77–0.96); precision
 among flagged papers 0.98 (0.90–1.00) counting "likely" as use, 0.67 (0.53–0.78) counting only

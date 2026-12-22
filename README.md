@@ -27,8 +27,8 @@ in a notebook, and the confirmed DOIs are filed in this repository through a pul
 
 ## The loop
 
-1. **Notebook 1** builds a year: candidates from the institutional repositories and Europe PMC,
-   full text, screening with the rules in `facility.yaml`, embeddings. Data stays in Drive.
+1. **Notebook 1** builds a year: candidates from the institutional repositories, OpenAlex and Europe
+   PMC, full text, screening with the rules in `facility.yaml`, embeddings. Data stays in Drive.
 2. **Notebook 2, rank**: lists the papers to review, **most likely first**: new papers that
    acknowledge the facility, then papers naming a facility instrument without acknowledging it,
    then the top 200 that *read like* facility papers (embedding check list).
@@ -113,7 +113,8 @@ confirmed papers from this repository at each start.
    seed set.
 5. Set `REPO` (step 1 of both notebooks) to your fork; your facility then appears in the settings form.
 
-A repository platform other than DSpace 7 or Pure OAI-PMH needs one small adapter in `sources.py`.
+Without a DSpace 7 or Pure OAI-PMH repository, use the `openalex` adapter (any institution with a ROR
+id); another platform needs one small adapter in `sources.py`.
 
 ## Maintaining the rules
 

@@ -71,15 +71,6 @@ def test_resolver_uses_crossref_before_openalex(monkeypatch):
     assert result.text == "microscopy methods"
 
 
-def test_publisher_landing_url_from_crossref(monkeypatch):
-    monkeypatch.setattr(
-        fulltext.sources,
-        "crossref_work",
-        lambda doi: {"URL": "https://publisher.example/article"},
-    )
-    assert fulltext.crossref_landing_url("10.1000/x") == "https://publisher.example/article"
-
-
 def test_crossref_text_links_deduplicate_urls(monkeypatch):
     monkeypatch.setattr(
         fulltext.sources,

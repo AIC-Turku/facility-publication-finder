@@ -99,11 +99,6 @@ def _download_text(url):
     return _download(url).text
 
 
-def crossref_landing_url(doi):
-    """Publisher landing URL deposited in Crossref metadata."""
-    return (sources.crossref_work(doi).get("URL") or "").strip() or None
-
-
 def crossref_text_links(doi):
     """Unique full-text/TDM links deposited by the publisher in Crossref metadata."""
     record = sources.crossref_work(doi)
