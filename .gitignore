@@ -1,5 +1,8 @@
 __pycache__/
 *.egg-info/
+# never commit build/: pip may install that old copy instead of src/
+build/
+dist/
 .venv/
 .ipynb_checkpoints/
 .env
