@@ -65,7 +65,15 @@ said it is out of budget is not asked again during the run).
 * `pip install -e ".[test]"` then `pytest -q`; CI runs the same on every push.
 * A new false match: a regression test in `tests/test_screen.py` first (synthetic text), then the
   pattern in `facilities/<facility>/facility.yaml`.
+* A new instrument: its id and a name pattern under `instruments:` (`strong` = distinctive model;
+  `weak` = common model, needs ≥ 2 of its components nearby). `facility-pubs coverage` lists
+  instruments of the instrument database without a pattern.
 * Facility-specific values belong in `facility.yaml`, never in code.
+* Notebooks follow the [LabConstrictor](https://github.com/CellMigrationLab/LabConstrictor) layout, so
+  they can be packaged as a desktop app: `notebooks/<name>/` holds the notebook, its pinned
+  `requirements.yaml` and its `CHANGELOG.md` (a new version also goes in `notebook_latest_versions.yaml`).
+* Documentation: one home per fact. README = overview, `docs/user-guide.md` = staff,
+  `docs/protocol.md` = method and measurements, this file = rules for changes.
 * Never edit `papers/*.yaml` by hand: file papers with `facility-pubs add-papers` (below).
 
 ## Filing papers from an issue

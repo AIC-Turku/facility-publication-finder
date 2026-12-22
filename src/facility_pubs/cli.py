@@ -1,4 +1,4 @@
-"""`facility-pubs`: the command line of the yearly loop (see README and docs/protocol.md).
+"""`facility-pubs`: the command line of the yearly loop (see docs/protocol.md).
 
 Every command takes `--facility` (a folder under facilities/, or a path). The working-data
 and private folders come from $PUBS_DATA and $PUBS_PRIVATE (see config.py).
