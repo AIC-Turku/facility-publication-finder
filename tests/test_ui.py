@@ -87,6 +87,7 @@ def test_review_settings_list_the_years_built_in_the_chosen_folder(tmp_path, mon
 
 def test_a_colab_folder_outside_drive_is_allowed_with_a_warning(tmp_path, monkeypatch):
     monkeypatch.setattr("facility_pubs.cli.main", lambda argv: None)
+    monkeypatch.setattr(ui.Settings, "private_folder", lambda self: tmp_path / "private")   # not /content
     s = ui.Settings(_facilities(tmp_path), kind="build", colab=True, start=tmp_path, today=TODAY)
     assert s.confirm() is not None and "lost when the" in s.message.value
 
