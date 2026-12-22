@@ -490,3 +490,17 @@ def test_europe_pmc_fulltext_match_without_text_is_a_check():
     from facility_pubs.config import load
     r = screen("", load(), meta={"sources": ["europepmc_text"]})
     assert r["priority"] == "check" and "full text unavailable" in r["score_reasons"][0]
+
+
+def test_the_pavone_nanoindenter_is_named_but_authors_called_pavone_are_not(cfg):
+    pavone = next(i for i in cfg.instruments if i.id == "scope-optics11-pavone")
+    for s in ("Stiffness was measured with a Pavone nanoindenter using a probe of 0.5 N/m.",
+              "Cells were probed with a nanoindenter (Pavone, Optics11 Life, Amsterdam, the Netherlands).",
+              "We used an interferometry nanoindenter (Optics11 Life, Pavone, Netherlands).",
+              "Images were captured during Pavone nanoindentation."):
+        assert pavone.matches(s), s
+    for s in ("Example A, Pavone FS, Sample B. Nanoindentation and imaging of soft tissue.",
+              "Stiffness was mapped by nanoindentation as described (Pavone et al. 2020).",
+              "Gels were measured with a Piuma nanoindenter (Optics11 Life, Amsterdam).",
+              "Two-photon imaging followed Pavone and colleagues."):
+        assert not pavone.matches(s), s

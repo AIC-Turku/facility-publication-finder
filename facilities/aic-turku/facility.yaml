@@ -108,6 +108,7 @@ europepmc_fulltext_terms:
   - Eclipse Ti2
   - LSM 780
   - LSM780
+  - Optics11                       # the Pavone nanoindenter
 
 # A facility-name match inside one of these contexts is NOT evidence of use.
 false_positive_contexts:
@@ -307,6 +308,10 @@ instruments:
   scope-zeiss-lsm-510-jpk-afm:
     strength: strong
     pattern: JPK[^.]{0,60}(LSM|Zeiss)|LSM[\s-]?510[^.]{0,60}JPK
+  scope-optics11-pavone:           # bought 2025; the name alone is also a microscopy author's (F. S. Pavone)
+    strength: strong
+    components: ['\bProva\b', 'DataViewer']
+    pattern: \bPavone\b(?!,? (et al|and colleagues|(?-i:[A-Z]{1,3})\b))[^.]{0,80}(nano-?indent|Optics ?11)|(nano-?indent|Optics ?11)[^.]{0,80}\bPavone\b(?!,? (et al|and colleagues|(?-i:[A-Z]{1,3})\b))
   scope-zeiss-tirf:
     strength: weak
     components: ['C9100-13|ImagEM']
