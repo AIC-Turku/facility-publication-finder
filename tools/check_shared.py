@@ -24,16 +24,26 @@ def fingerprint(path: Path) -> str:
 
 
 def read_record(folder: Path) -> dict:
-    """Return the version and the fingerprint of each shared file."""
-    return json.loads((folder / RECORD).read_text(encoding="utf-8"))
+    """Return the version and the fingerprint of each shared file; raise ``ValueError`` if damaged."""
+    try:
+        record = json.loads((folder / RECORD).read_text(encoding="utf-8"))
+        return {"version": int(record["version"]), "files": dict(record["files"])}
+    except (ValueError, TypeError, KeyError) as error:
+        raise ValueError(
+            f"{folder / RECORD}: damaged. Delete it, and copy the files again"
+        ) from error
 
 
 def problems(folder: Path = FOLDER) -> list[str]:
     """Return the shared files that are missing or were changed, one line each."""
     if not (folder / RECORD).is_file():
         return [f"{RECORD}: missing; it lists the shared checks"]
+    try:
+        files = read_record(folder)["files"]
+    except ValueError as error:
+        return [str(error)]
     found = []
-    for name, expected in read_record(folder)["files"].items():
+    for name, expected in files.items():
         if not (folder / name).is_file():
             found.append(f"{name}: missing; copy it again from the shared version")
         elif fingerprint(folder / name) != expected:
