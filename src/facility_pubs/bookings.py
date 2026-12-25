@@ -77,9 +77,9 @@ def booking_match(local_authors, paper_year, instruments_found, bookings):
 
 
 def _openiris_resources():
-    """[(resource-name substring, instrument_id)] from facility.yaml `_openiris_resources`."""
+    """[(resource-name substring, instrument_id)] from facility.yaml `openiris_resources`."""
     from .config import load
-    return [(str(k).lower(), v) for k, v in (load().raw.get("_openiris_resources") or {}).items()]
+    return [(str(k).lower(), v) for k, v in (load().raw.get("openiris_resources") or {}).items()]
 
 
 def _openiris_resource_id(resource, mapping=None):
