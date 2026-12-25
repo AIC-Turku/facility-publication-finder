@@ -119,6 +119,11 @@ def cmd_check_papers(a) -> None:
     print(f"{len(new)} new papers")
     for e in new:
         print(f"  + {e['doi']}  {e['year']}  {e.get('source', '')}  {e.get('title', '')}")
+    removed = sorted(base - {p["doi"] for p in load_papers()}) if not problems else []
+    if removed:
+        print(f"{len(removed)} papers removed: is that intended?")
+        for doi in removed:
+            print(f"  - {doi}")
     if problems:
         sys.exit("problems:\n" + "\n".join(f"  - {p}" for p in problems))
     print("every new DOI resolves; the files are well formed")

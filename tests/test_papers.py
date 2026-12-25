@@ -117,6 +117,28 @@ def test_check_papers_reports_new_dois_and_whether_they_resolve(empty_confirmed_
     assert papers.check_papers({"10.1000/a"}, resolves=lambda d: True) == (new, [])
 
 
+def test_check_papers_lists_removed_papers(empty_confirmed_papers, monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    from facility_pubs import cli
+    papers.add_papers("10.1000/a", fetch=fake_fetch)
+    filed = papers.load_papers()
+    monkeypatch.setattr(papers, "load_papers",
+                        lambda folder=None: [*filed, {"doi": "10.1000/gone"}] if folder else filed)
+    cli.cmd_check_papers(SimpleNamespace(base="before"))
+    assert "1 papers removed: is that intended?\n  - 10.1000/gone\n" in capsys.readouterr().out
+
+
+def test_the_action_cannot_hide_a_failed_check():
+    """`check | tee` returns the result of tee unless the step runs with pipefail."""
+    import yaml
+    from facility_pubs.config import FACILITIES
+    path = FACILITIES.parent / ".github" / "workflows" / "check-papers.yml"
+    steps = yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"]["check"]["steps"]
+    piped = [s for s in steps if "check-papers" in s.get("run", "")]
+    assert piped and all(s.get("shell") == "bash" for s in piped)
+
+
 def test_check_papers_refuses_anything_but_public_metadata(empty_confirmed_papers):
     (empty_confirmed_papers / "2024.yaml").write_text(
         "- doi: 10.1000/z\n  acknowledges: no\n- doi: https://doi.org/10.1000/B\n"
