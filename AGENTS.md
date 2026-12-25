@@ -28,6 +28,10 @@ and the traps.
 * **Make the smallest coherent change needed for the task.** No drive-by refactors; one concern
   per commit, with tests.
 
+## Licences
+
+`REUSE.toml` lists who owns each file and how others may use it. For a new picture, font, dataset or copied code, add who made it and its licence there. Ask the maintainer; do not guess, and do not choose or change a licence. Check: `python tools/check_licences.py`.
+
 ## Privacy rules (never break these)
 
 * Never commit full text or text excerpts beyond short evidence quotes, e-mail addresses,

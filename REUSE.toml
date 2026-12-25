@@ -1,0 +1,10 @@
+# Who owns each file, and how others may use it (https://reuse.software).
+# The last part that fits a file counts. `*` fits any name in one folder, `**` also goes into folders.
+# Checked by tools/check_licences.py. The full text of each licence is in LICENSES/.
+version = 1
+
+# Everything. Add a part for each picture or file made by somebody else.
+[[annotations]]
+path = "**"
+SPDX-FileCopyrightText = "2026 Advanced Imaging Core, Turku Bioscience Centre"
+SPDX-License-Identifier = "MIT"
