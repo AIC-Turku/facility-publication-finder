@@ -5,6 +5,7 @@ Everything facility-specific lives in one folder, facilities/<facility>/: the ru
 Another facility copies facilities/template/ and sets PUBS_FACILITY (a folder name under
 facilities/, or a path).
 """
+import difflib
 import os
 import re
 from dataclasses import dataclass, field
@@ -121,7 +122,51 @@ REQUIRED = ("facility", "institutional_sources", "acknowledgement_patterns", "fa
             "generic_imaging_facility", "not_light_microscopy", "score", "life_science_fields",
             "life_science_units", "review_title", "dataset_doi_prefixes", "preprint_doi_prefixes",
             "other_institution", "local_email_domains", "europepmc_search_terms")
-ADAPTERS = ("dspace7", "pure_oai", "openalex")
+OPTIONAL = ("institutional_fields", "local_place_words", "turku_words", "europepmc_grant_numbers",
+            "europepmc_affiliations", "europepmc_fulltext_terms", "postal_patterns", "facility_name_terms",
+            "other_facilities", "component_window_chars", "facility_staff", "techniques", "openiris_resources")
+SOURCE_KEYS = {
+    "dspace7": ("base_url", "query", "doi_fields"),
+    "pure_oai": ("base_url", "set", "file_prefix"),
+    "openalex": ("institutions", "skip_hosts"),
+}
+"""The settings each adapter reads, besides those of every source (SHARED_SOURCE_KEYS)."""
+SHARED_SOURCE_KEYS = ("name", "adapter", "science_fields_only", "author_list_complete", "optional")
+ADAPTERS = tuple(SOURCE_KEYS)
+FACILITY_KEYS = ("name", "website_publications", "website_core_slug", "instrument_database")
+CONTEXT_KEYS = ("affiliation", "flowing_software")
+INSTRUMENT_KEYS = ("strength", "pattern", "exclude", "components")
+TECHNIQUE_KEYS = ("vocab", "strength", "pattern")
+SCORE_KEYS = (
+    "acknowledgement", "strong_instrument", "component", "component_max", "weak_instrument_with_components",
+    "specialist_technique", "specialist_technique_max", "local_email", "credited_elsewhere",
+    "affiliation_only", "report", "check", "single_local_author", "many_local_authors", "life_science_unit",
+    "non_life_science_field", "review", "preprint", "not_a_paper", "instrument_named_with_turku",
+    "instrument_named_elsewhere", "repeat_user", "staff_thanked", "staff_author", "group_booked",
+    "booked_instrument_used")
+
+
+def _unknown_settings(raw: dict) -> list[str]:
+    """Settings nothing reads, such as a misspelt one, each with the closest name that exists."""
+    found = []
+
+    def look(entry: dict, known: tuple, where: str = "") -> None:
+        for key in entry:
+            if key not in known:
+                near = difflib.get_close_matches(str(key), known, n=1)
+                found.append(f"{where}{key}" + (f" (did you mean {near[0]}?)" if near else ""))
+
+    look(raw, REQUIRED + OPTIONAL)
+    look(raw["facility"], FACILITY_KEYS, "facility.")
+    look(raw["false_positive_contexts"], CONTEXT_KEYS, "false_positive_contexts.")
+    look(raw["score"], SCORE_KEYS, "score.")
+    for src in raw["institutional_sources"]:
+        look(src, SHARED_SOURCE_KEYS + SOURCE_KEYS[src["adapter"]], f"institutional_sources ({src['name']}) ")
+    for name, instrument in raw["instruments"].items():
+        look(instrument, INSTRUMENT_KEYS, f"instruments.{name}.")
+    for name, technique in (raw.get("techniques") or {}).items():
+        look(technique, TECHNIQUE_KEYS, f"techniques.{name}.")
+    return found
 
 
 def _validate(raw: dict, path: Path) -> None:
@@ -146,6 +191,13 @@ def _validate(raw: dict, path: Path) -> None:
     for name in ("affiliation",):
         if name not in raw["false_positive_contexts"]:
             raise ValueError(f"{path}: false_positive_contexts.{name} is missing")
+    unknown = _unknown_settings(raw)
+    if unknown:
+        raise ValueError(f"{path}: unknown setting: {', '.join(unknown)}. Nothing reads it; correct or remove it "
+                         "(see facilities/template/facility.yaml)")
+    absent = [key for key in SCORE_KEYS if key not in raw["score"]]
+    if absent:
+        raise ValueError(f"{path}: score has no {', '.join(absent)}")
 
 
 def load(path: Path | str | None = None) -> "Config":
