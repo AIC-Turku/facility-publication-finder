@@ -22,6 +22,8 @@ jobs:
       - name: Lint
         run: ruff check src tests
       - name: Every file has an owner and a licence
-        run: python tools/check_licences.py
+        run: |
+          python tools/check_shared.py
+          python tools/check_licences.py
       - name: Test
         run: pytest -q
