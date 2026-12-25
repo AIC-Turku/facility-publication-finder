@@ -69,6 +69,30 @@ tool proposes, people confirm. Minimise human work; never publish anything priva
 
 Every check list carries `rules_version` (config hash and code commit).
 
+### Where the code is
+
+| area | modules |
+|---|---|
+| facility settings | `config.py` (facility folder, `facility.yaml`) |
+| candidates and text | `sources.py`, `candidates.py`, `fulltext.py`, `http.py`, `text.py` |
+| screening | `screen.py`, `sweep.py` (resumable year run, cache) |
+| confirmed papers | `papers.py` (YAML, filing, pull-request check), `known.py` (Crossref / Europe PMC metadata) |
+| check list | `embeddings.py` |
+| validation | `sheet.py` (validate / contacts / search-misses CSV), `review.py` (notebook review widget), `contacts.py`, `validation.py` (recall, feedback) |
+| reports | `report.py` (review table, techniques), `provenance.py` (rules version, intervals) |
+| notebook steps | `workflow.py` (what notebook 2 calls), `ui.py` (settings form, folder browser: ipywidgets, Colab and local) |
+| optional | `bookings.py` (private OpenIRIS import), `coverage.py` (rules vs the instrument database) |
+| entry points | `cli.py` (`facility-pubs`), `notebooks/1_build_corpus/1_build_corpus.ipynb`, `notebooks/2_find_and_validate/2_find_and_validate.ipynb` |
+
+Settings come from `config.py` only: `facility_dir()`, `data_root()`, `private_root()` read
+`PUBS_FACILITY`, `PUBS_DATA`, `PUBS_PRIVATE` at call time; `load()` validates `facility.yaml`.
+The one deliberate piece of process state is the HTTP circuit breaker in `http.py` (a host that
+said it is out of budget is not asked again during the run).
+
+Dependencies. Core: PyYAML and PyMuPDF (deposited PDFs). Extras: `embed` (fastembed, scikit-learn; earned
+its place on held-out years), `openiris` (openpyxl, for the private bookings import) and `notebook`
+(ipywidgets, for the notebooks outside Colab; never installed in Colab, which ships its own).
+
 ## 5. Adapting to another facility
 
 1. Fork the repository and enable Actions in the fork.

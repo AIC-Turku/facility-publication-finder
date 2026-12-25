@@ -1,87 +1,99 @@
 # AGENTS.md: how to work on this repository
 
-For coding agents and human contributors. Read [`docs/protocol.md`](docs/protocol.md) before
-changing rules or behaviour: it holds the aim, the decisions, the yearly loop, what was measured
-and the traps.
+A public tool that finds the papers that used a core facility's microscopes. The facility's staff run two notebooks and
+confirm each paper. [README](README.md) = overview, [user guide](docs/user-guide.md) = steps for staff,
+[protocol](docs/protocol.md) = method, decisions, measurements and traps. Write each fact in one of them only.
 
-## Coding rules
-
-* **Prefer small pure functions with typed inputs/outputs.** Network, disk and Google calls sit at
-  the edges and are passed in (e.g. `fetch=`, `contacts=`, `embedder=`), so the logic is testable
-  without them.
-* **Keep public APIs minimal.** A module exposes what the CLI and the notebooks call; helpers are
-  `_private`. Do not add a command, option or module for a one-off need.
-* **Raise clear errors on ambiguous or invalid input; never silently guess.** Say what is wrong
-  and what to do (e.g. an unknown verdict in validate.csv is an error, not a blank; an
-  unknown source adapter is an error, not an empty candidate set).
-* **Avoid hidden state and global configuration.** Pass the facility, data folder and config
-  explicitly; environment variables (`PUBS_FACILITY`, `PUBS_DATA`, `PUBS_PRIVATE`) are read in
-  one place, at the edge, never deep inside logic.
-* **Avoid heavyweight dependencies unless they provide demonstrated value.** Core: PyYAML and
-  PyMuPDF (deposited PDFs). Extras: `embed` (fastembed, scikit-learn; earned its place on held-out
-  years), `openiris` (openpyxl, for the private bookings import) and `notebook` (ipywidgets, for
-  the notebooks outside Colab; never installed in Colab, which ships its own).
-* **Notebooks consume package APIs; they are never homes for production algorithms.** A notebook
-  cell calls a package function or CLI command and shows the result. They run in Colab and in
-  local Jupyter: a `# @title` first line, Colab-only code behind `ui.in_colab()`, ipywidgets (never
-  Colab forms) for choices, settings through `ui.Settings` (steps: install, Drive, settings).
-* **Make the smallest coherent change needed for the task.** No drive-by refactors; one concern
-  per commit, with tests.
-
-## Licences
-
-`REUSE.toml` lists who owns each file and how others may use it. For a new picture, font, dataset or copied code, add who made it and its licence there. Ask the maintainer; do not guess, and do not choose or change a licence. Check: `python tools/check_licences.py`.
+Read the protocol before you change the rules, a source, the text matching or the ranking. Its
+[decisions](docs/protocol.md#2-decisions-do-not-re-litigate) are settled, and its
+[traps](docs/protocol.md#7-traps-each-cost-time-once) cannot be seen in the code.
 
 ## Privacy rules (never break these)
 
-* Never commit full text or text excerpts beyond short evidence quotes, e-mail addresses,
-  private inputs (bookings, staff or user lists), rejected candidates, or which papers did not
-  acknowledge the facility.
-* Tests and comments use synthetic text and synthetic DOIs; only confirmed papers
-  (`facilities/<facility>/papers/`) may be named.
-* Corresponding-author contacts exist only in the facility's Drive (`contacts.csv`), and only for
-  confirmed and validated papers.
-* Working data lives in `PUBS_DATA` (the facility's Drive), private inputs in `PUBS_PRIVATE`
-  (the temporary Colab disk); neither is ever inside the repository.
+* Never commit full text or text excerpts beyond short evidence quotes, e-mail addresses, private inputs (bookings, staff
+  or user lists), rejected candidates, or which papers did not acknowledge the facility. The same holds for issues, pull
+  requests and reports. `feedback.txt` lists rejected papers, so it is private too.
+* Tests and comments use synthetic text and synthetic DOIs; only confirmed papers (`facilities/<facility>/papers/`) may
+  be named.
+* Contacts of corresponding authors exist only in the facility's working folder (`contacts.csv`), and only for papers
+  that the staff marked *yes* or *likely*, or that are already filed.
+* Working data goes to `PUBS_DATA` (the facility's working folder, usually on Google Drive), private inputs to
+  `PUBS_PRIVATE` (the temporary disk in Colab), never to Drive. When they are not set, the folders are `data/` and
+  `private/` in your copy of the repository: Git ignores both, and nothing in them may be committed.
+* `facility_staff` in `facility.yaml` stays empty: the staff list is a private input.
 
-## Map
+## Where things are
 
-| area | modules |
+| what | where |
 |---|---|
-| facility settings | `config.py` (facility folder, `facility.yaml`) |
-| candidates and text | `sources.py`, `candidates.py`, `fulltext.py`, `http.py`, `text.py` |
-| screening | `screen.py`, `sweep.py` (resumable year run, cache) |
-| confirmed papers | `papers.py` (YAML, filing, pull-request check), `known.py` (Crossref / Europe PMC metadata) |
-| check list | `embeddings.py` |
-| validation | `sheet.py` (validate / contacts / search-misses CSV), `review.py` (notebook review widget), `contacts.py`, `validation.py` (recall, feedback) |
-| reports | `report.py` (review table, techniques), `provenance.py` (rules version, intervals) |
-| notebook steps | `workflow.py` (what notebook 2 calls), `ui.py` (settings form, folder browser: ipywidgets, Colab and local) |
-| optional | `bookings.py` (private OpenIRIS import), `coverage.py` (rules vs the instrument database) |
-| entry points | `cli.py` (`facility-pubs`), `notebooks/1_build_corpus/1_build_corpus.ipynb`, `notebooks/2_find_and_validate/2_find_and_validate.ipynb` |
+| everything specific to a facility: names, sources, instruments, patterns, scores | `facilities/<facility>/facility.yaml`, never in code |
+| confirmed papers | `facilities/<facility>/papers/<year>.yaml`, written by `facility-pubs add-papers`; never edit them by hand |
+| code | `src/facility_pubs/`; [what each module and dependency is for](docs/protocol.md#where-the-code-is) |
+| notebooks | `notebooks/<name>/`, in the layout of [LabConstrictor](https://github.com/CellMigrationLab/LabConstrictor) |
+| checks shared with our other projects | `tools/check_licences.py`, `tools/check_shared.py`; never change them here (`check_shared.py` says where) |
 
-Settings come from `config.py` only: `facility_dir()`, `data_root()`, `private_root()` read
-`PUBS_FACILITY`, `PUBS_DATA`, `PUBS_PRIVATE` at call time; `load()` validates `facility.yaml`.
-The one deliberate piece of process state is the HTTP circuit breaker in `http.py` (a host that
-said it is out of budget is not asked again during the run).
+## Rules for changes
 
-## Working
+* **Never guess.** Ambiguous or invalid input is an error that says what is wrong and what to do: an unknown verdict in
+  `validate.csv` is not a blank, an unknown source adapter is not an empty list of candidates.
+* **Pure functions.** Network, disk and Google calls sit at the edges and are passed in (`fetch=`, `contacts=`,
+  `embedder=`), so that tests need none of them.
+* **No hidden settings.** `PUBS_FACILITY`, `PUBS_DATA` and `PUBS_PRIVATE` are read only in `config.py`, when a function
+  is called.
+* **Notebooks hold no logic.** A cell calls a function or command of the package and shows the result. Notebooks run in
+  Colab and in local Jupyter: code for Colab only is behind `ui.in_colab()`, and choices are ipywidgets, never Colab
+  forms.
+* **Few commands, options and dependencies.** Do not add one for a single need. A heavy dependency or a new source must
+  first show its value on a real year, and stays optional until then.
+* Do not work around the browser check with which UTUPub, the university's repository, blocks automated tools: ask the
+  library.
 
-* `pip install -e ".[test]"`, then what CI runs on every push: `python tools/check_shared.py`,
-  `python tools/check_licences.py`, `ruff check src tests` and `pytest -q`. Do not loosen a check or a test
-  to make it pass.
-* Say what you changed, and what you could not check, such as a search of a live service.
-* A new false match: a regression test in `tests/test_screen.py` first (synthetic text), then the
-  pattern in `facilities/<facility>/facility.yaml`.
-* A new instrument: its id and a name pattern under `instruments:` (`strong` = distinctive model;
-  `weak` = common model, needs ≥ 2 of its components nearby). `facility-pubs coverage` lists
-  instruments of the instrument database without a pattern.
-* Facility-specific values belong in `facility.yaml`, never in code.
-* Notebooks follow the [LabConstrictor](https://github.com/CellMigrationLab/LabConstrictor) layout, so
-  they can be packaged as a desktop app: `notebooks/<name>/` holds the notebook, its pinned
-  `requirements.yaml` and its `CHANGELOG.md` (a new version also goes in `notebook_latest_versions.yaml`).
-* Documentation: one home per fact. README = overview, `docs/user-guide.md` = staff,
-  `docs/protocol.md` = method and measurements, this file = rules for changes.
-* Never edit `papers/*.yaml` by hand: file papers with `facility-pubs add-papers` (below).
+Common tasks:
+
+* **A false match:** first a regression test in `tests/test_screen.py` that fails (synthetic text), then the pattern in
+  `facility.yaml`.
+* **A new instrument:** its id and a name pattern under `instruments:`. `strong` = a distinctive model; `weak` = a common
+  model, which needs at least 2 of its components nearby. `facility-pubs coverage` lists the instruments of the
+  instrument database that have no pattern.
+* **A changed notebook:** raise its version in three places that must agree: `current_version` in the notebook, its
+  `CHANGELOG.md`, and `notebooks/notebook_latest_versions.yaml`. Its `requirements.yaml` holds exact versions. Save it
+  without outputs.
+* **A new picture, font, dataset or copied code:** add who made it and its licence to `REUSE.toml`. Ask the maintainer;
+  do not guess, and do not choose or change a licence.
+
+## Filing papers from an issue
+
+An *Add papers* issue (`.github/ISSUE_TEMPLATE/add-papers.yml`) holds DOIs that the staff have already reviewed and
+confirmed. When asked to file them (`pip install -e .` first; GitHub's own coding agent gets the package from
+`.github/workflows/copilot-setup-steps.yml`):
+
+1. Copy the issue's *DOIs* field into a file outside the repository, such as `/tmp/issue-<n>.txt`. The *Facility* field
+   names the folder under `facilities/`.
+2. Run `facility-pubs add-papers --facility <facility> /tmp/issue-<n>.txt`. It fetches the public metadata and files each
+   paper by year with `source: staff-reviewed`. A year after a DOI sets its year, and moves a paper that is already
+   filed. It prints the DOIs it added and those it could not file, and counts the papers moved or already filed.
+3. Commit only `facilities/<facility>/papers/*.yaml` on a new branch. Open a pull request titled
+   `Add <N> staff-reviewed papers`, with `Closes #<n>` and the list of DOIs, years and titles. Its *check papers* check
+   confirms that every new DOI resolves; a person merges it.
+4. Reply on the issue: added (with years), moved, already filed, and the DOIs that were not filed. Ask for a corrected
+   DOI, or for the year when none is known; do not guess one.
+
+Do not judge the papers: the staff already did. Never write, in the files, the pull request or the issue, whether or how
+a paper acknowledges the facility, or any note, name or e-mail address; do not open the papers' full text. If the issue
+holds anything but DOIs and years (a name, an address, a remark), do not repeat it, and ask the author to edit it out.
+
+## Before you say it is done
+
+```bash
+pip install -e ".[test]"
+ruff check src tests
+python tools/check_shared.py
+python tools/check_licences.py
+pytest -q
+```
+
+GitHub runs the same on every pull request. Do not loosen a check or a test to make it pass. Say what you changed, and
+what you could not check, such as a search of a live service.
 
 ## Independent review
 
@@ -108,25 +120,3 @@ If you are the reviewer:
 
 If you wrote the change, check each finding before you correct it; a reviewer can be wrong. Tell the owner
 which ones you did not follow and why. Do not merge unless the owner asked you to.
-
-## Filing papers from an issue
-
-An *Add papers* issue (`.github/ISSUE_TEMPLATE/add-papers.yml`) holds DOIs the facility staff
-have already reviewed and confirmed. When asked to file them (any agent or model; GitHub's coding
-agent gets the package from `.github/workflows/copilot-setup-steps.yml`, elsewhere `pip install -e .`):
-
-1. Copy the issue's *DOIs* field into a file outside the repository (e.g. `/tmp/issue-<n>.txt`).
-   The *Facility* field names the folder under `facilities/`.
-2. `facility-pubs add-papers --facility <facility> /tmp/issue-<n>.txt` (it fetches the
-   public metadata and files each paper by year, `source: staff-reviewed`; it prints what was
-   added, already filed, and any DOI it could not resolve).
-3. Commit only `facilities/<facility>/papers/*.yaml` on a new branch and open a pull request
-   titled `Add <N> staff-reviewed papers`, with `Closes #<n>` and the list of DOIs, years and
-   titles. The *check papers* check then confirms every new DOI resolves; a person merges it.
-4. Reply on the issue: added (with years), already filed, and DOIs that did not resolve (ask for
-   a corrected DOI; do not guess one).
-
-Do not judge the papers: the staff already did. Never write, in the files, the pull request or
-the issue, whether or how a paper acknowledges the facility, or any note, name or e-mail address;
-do not open the papers' full text. If the issue holds anything but DOIs and years (a name, an
-address, a remark), do not repeat it, and ask the author to edit it out.
