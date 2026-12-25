@@ -30,7 +30,7 @@ Read the protocol before you change the rules, a source, the text matching or th
 
 * Never commit full text or text excerpts beyond short evidence quotes, e-mail addresses, private inputs (bookings, staff
   or user lists), rejected candidates, or which papers did not acknowledge the facility. The same holds for issues, pull
-  requests and reports. `feedback.txt` lists rejected papers, so it is private too.
+  requests and reports. `feedback.txt` holds the staff's counts and reasons, so it is private too.
 * Tests and comments use synthetic text and synthetic DOIs; only confirmed papers (`facilities/<facility>/papers/`) may
   be named.
 * Contacts of corresponding authors exist only in the facility's working folder (`contacts.csv`), and only for papers
@@ -43,14 +43,16 @@ Read the protocol before you change the rules, a source, the text matching or th
 ## Requests in an issue
 
 An *Add papers* issue (`.github/ISSUE_TEMPLATE/add-papers.yml`) holds DOIs that the staff have already reviewed and
-confirmed. When asked to file them (`pip install -e .` first; GitHub's own coding agent gets the package from
+confirmed. Anybody can open this form: if you do not know that the author belongs to the staff, ask the maintainer before
+you file anything. When asked to file them (`pip install -e .` first; GitHub's own coding agent gets the package from
 `.github/workflows/copilot-setup-steps.yml`):
 
 1. Copy the issue's *DOIs* field into a file outside the repository, such as `/tmp/issue-<n>.txt`. The *Facility* field
    names the folder under `facilities/`.
 2. Run `facility-pubs add-papers --facility <facility> /tmp/issue-<n>.txt`. It fetches the public metadata and files each
    paper by year with `source: staff-reviewed`. A year after a DOI sets its year, and moves a paper that is already
-   filed. It prints the DOIs it added and those it could not file, and counts the papers moved or already filed.
+   filed. It prints the DOIs it added and those it could not file, and counts the papers moved or already filed; `git diff` shows
+   which ones moved.
 3. Commit only `facilities/<facility>/papers/*.yaml` on a new branch. Open a pull request titled
    `Add <N> staff-reviewed papers`, with `Closes #<n>` and the list of DOIs, years and titles. Its *check papers* check
    confirms that every new DOI resolves; a person merges it.
