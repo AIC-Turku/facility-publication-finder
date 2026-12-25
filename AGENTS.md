@@ -66,7 +66,10 @@ said it is out of budget is not asked again during the run).
 
 ## Working
 
-* `pip install -e ".[test]"` then `pytest -q`; CI runs the same on every push.
+* `pip install -e ".[test]"`, then what CI runs on every push: `python tools/check_shared.py`,
+  `python tools/check_licences.py`, `ruff check src tests` and `pytest -q`. Do not loosen a check or a test
+  to make it pass.
+* Say what you changed, and what you could not check, such as a search of a live service.
 * A new false match: a regression test in `tests/test_screen.py` first (synthetic text), then the
   pattern in `facilities/<facility>/facility.yaml`.
 * A new instrument: its id and a name pattern under `instruments:` (`strong` = distinctive model;
