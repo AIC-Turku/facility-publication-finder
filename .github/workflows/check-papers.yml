@@ -25,6 +25,9 @@ jobs:
       - name: Install
         run: pip install -e .
       - name: Check
+        # bash as written here includes "pipefail": without it, `check-papers | tee` reports the
+        # result of tee, and a failed check looks green.
+        shell: bash
         run: |
           status=0
           for dir in facilities/*/; do
