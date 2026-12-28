@@ -57,6 +57,7 @@ acknowledgement_patterns:
   # units (electron microscopy, mass spectrometry imaging ...), nor another one before a comma
   - (?<!electron )(?<!electron-)(?<!microscopy )(?<!\) )(?<!spectrometry )(?<!\bem )(?<!-em )(?<!\bpet )(bio)?(imaging|microscopy)( (and|&) (flow )?cytometry)?( (core|unit|facilit(y|ies)|platform|cent(er|re)|services?)){1,2}( \(\w+\))? \(?(of|at|in|from|within) (the )?turku bioscience( cent(er|re))?
   - \bthe (cell )?(imaging|microscopy)( (and|&) (flow )?cytometry)?( (core|unit|facilit(y|ies)|platform|cent(er|re)|services?)){1,2}( \(\w+\))?(, | \()turku bioscience( cent(er|re))?
+  - cell imaging (and|&) (flow )?cytometry( unit)? \(turku bioscience
   - \b(at|by|from|the|thank) cell imaging (and|&) (flow )?cytometry( unit)?(, | \(| (of|at|in) (the )?)turku bioscience( cent(er|re))?
   - turku bioscience( cent(er|re))?('s|’s)? ((cell|advanced|light|confocal|fluorescence|super-resolution) )?(bio)?(imaging|microscopy)( (and|&) (flow )?cytometry)? (core|unit|facilit(y|ies)|platform|cent(er|re)|services?)
   # the Institute of Biomedicine Imaging Center and the Medisiina Imaging Centre are part of AIC

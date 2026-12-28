@@ -602,3 +602,8 @@ def test_the_imaging_facility_of_turku_bioscience_is_the_facility(cfg, name):
     "Imaging was performed at the Helsinki Imaging Unit, Turku Bioscience and Invented Hospital provided samples."])
 def test_other_units_and_addresses_of_turku_bioscience_are_not_use(cfg, text):
     assert screen(text + PAD, cfg)["category"] != "A"
+
+
+def test_the_unit_named_with_its_centre_in_brackets_is_the_facility(cfg):
+    t = "Acknowledgments Cell Imaging and Cytometry unit (Turku Bioscience Centre) is acknowledged for the microscopy."
+    assert screen(t + PAD, cfg)["category"] == "A"
