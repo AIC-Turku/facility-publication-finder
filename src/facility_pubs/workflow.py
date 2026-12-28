@@ -17,18 +17,20 @@ def swept_years(folder: Path | None = None) -> list[int]:
     return sorted(int(p.parent.name) for p in folder.glob("*/screened.jsonl") if p.parent.name.isdigit())
 
 
-def _rank(years: list[int], progress: Callable[[str], None]) -> list[dict]:
+def rank(years: list[int], progress: Callable[[str], None] = print, **options) -> list[dict]:
     """Embedding check lists for `years`, learning also from the decisions not yet filed:
     "yes" as positives, "no" as negatives."""
     done = sheet.decisions(swept_years())
     extra = [{"doi": d["doi"], "year": d["year"]} for d in done if d["verdict"] == "yes"]
     rejected = {d["doi"] for d in done if d["verdict"] == "no"}
-    return embeddings.run(sorted(set(years) | set(swept_years())), extra_known=extra, rejected=rejected,
-                          progress=progress)
+    return embeddings.run(sorted(set(years)), extra_known=extra, rejected=rejected, progress=progress, **options)
 
 
-def _refresh(year: int, top_n: int) -> tuple[list[Path], str]:
+def refresh(year: int, top_n: int) -> tuple[list[Path], str]:
+    """Write the year's tables again. Returns (their paths, the new "yes" DOIs to file)."""
     tables, to_file = sheet.build(year, previous=sheet.read_validate(year), top_n=top_n)
+    # contacts take minutes to look up: keep what was decided meanwhile
+    tables["validate"] = sheet.keep_latest(tables["validate"], sheet.read_validate(year))
     return sheet.write_tables(year, tables), to_file
 
 
@@ -36,15 +38,21 @@ def prepare(year: int, top_n: int = 200, progress: Callable[[str], None] = print
     """Rank the year and write its tables (decisions already made are kept)."""
     if year not in swept_years():
         raise SystemExit(f"{year} is not built yet: run notebook 1 (facility-pubs sweep --year {year}) first")
-    for s in _rank([year], progress):
+    for s in rank([year, *swept_years()], progress):
         if s["year"] == year:
             progress(embeddings.format_summary(s))
-    return _refresh(year, top_n)[0]
+    return refresh(year, top_n)[0]
 
 
-def collect(year: int, top_n: int = 200) -> tuple[Path, str]:
+def collect(year: int, top_n: int = 200, progress: Callable[[str], None] = print) -> tuple[Path, str]:
     """After reviewing: refresh the tables. Returns (contacts.csv, the new "yes" DOIs to file)."""
-    _, to_file = _refresh(year, top_n)
+    _, to_file = refresh(year, top_n)
+    elsewhere = {d["doi"]: d["year"] for d in sheet.decisions(y for y in swept_years() if y != year)
+                 if d["verdict"] == "yes"}
+    for doi in [line.split()[0] for line in to_file.splitlines()]:
+        if doi in elsewhere:
+            progress(f"⚠️ {doi} is also marked yes in {elsewhere[doi]}. A paper is filed under one year: the last "
+                     f"one sent. Remove it from the issue of the wrong year.")
     return sheet.table_path(year, "contacts"), to_file
 
 
@@ -58,10 +66,10 @@ def issue_link(repo: str, facility: str, dois: str) -> str:
 def learn(year: int, top_n: int = 200, progress: Callable[[str], None] = lambda _: None) -> list[int]:
     """Re-rank every swept year with the new decisions and refresh the other years' tables.
     Returns the years refreshed."""
-    _rank([], progress)
+    rank(swept_years(), progress)
     again = [y for y in swept_years() if y != year and sheet.table_path(y, "validate").exists()]
     for y in again:
-        _refresh(y, top_n)
+        refresh(y, top_n)
     return again
 
 

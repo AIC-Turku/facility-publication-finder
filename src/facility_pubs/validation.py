@@ -81,7 +81,7 @@ def format_summaries(summaries: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
-_GROUPS = (("acknowledges", "new: acknowledges"), ("instrument", "new: facility instrument"),
+_GROUPS = (("acknowledges", "new: acknowledges"), ("instrument", "new: facility instrument"), ("not read", "new: Europe PMC"),
            ("check list", "reads like"), ("earlier", "earlier verdict"))
 _BANDS = ((1, 50), (51, 100), (101, 200), (201, 10**9))
 

@@ -85,16 +85,17 @@ def cmd_report(a) -> None:
 
 
 def cmd_embed(a) -> None:
-    from .embeddings import DEFAULT_MODEL, format_summary, run
-    for summary in run(sorted(set(a.years)), model=a.model or DEFAULT_MODEL):
+    from .embeddings import DEFAULT_MODEL, format_summary
+    from .workflow import rank
+    for summary in rank(a.years, model=a.model or DEFAULT_MODEL):
         print(format_summary(summary))
 
 
 def cmd_tables(a) -> None:
-    from .sheet import build, read_validate, write_tables
+    from .workflow import refresh
     _require_swept([a.year])
-    tables, to_file = build(a.year, previous=read_validate(a.year), top_n=a.top)
-    for path in write_tables(a.year, tables):
+    paths, to_file = refresh(a.year, a.top)
+    for path in paths:
         print("wrote", path)
     print("\nconfirmed (verdict yes), to file in an Add papers issue:\n" + (to_file or "  none yet"))
 

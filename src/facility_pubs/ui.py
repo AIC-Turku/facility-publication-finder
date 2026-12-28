@@ -204,6 +204,7 @@ class Settings:
         self.kind, self.facilities = kind, Path(facilities)
         self.colab = in_colab() if colab is None else colab
         self._values: dict | None = None
+        self.message = w.HTML()
         names = [n for n in subfolders(self.facilities) if (self.facilities / n / "facility.yaml").exists()
                  and n != "template"]
         if not names:
@@ -231,7 +232,6 @@ class Settings:
         self.picker = FolderPicker(start, on_change=self._folder_changed)
         confirm = w.Button(description="Use these settings", button_style="success", icon="check",
                            layout=w.Layout(width="200px"))
-        self.message = w.HTML()
         self.report = w.Output()
         confirm.on_click(lambda _: self.confirm())
         where = ("Your Google Drive is under <code>/content/drive/MyDrive</code>." if self.colab
@@ -242,9 +242,19 @@ class Settings:
                    f"e-mail addresses, so keep it private). {where}"),
             self.picker.widget, *extra, confirm, self.message, self.report])
         self._folder_changed(self.picker.value)
+        chosen = ([self.facility, self.years] if kind == "build" else
+                  [self.facility, self.year, self.top_n, self.at_once, self.revisit])
+        for widget in chosen:
+            widget.observe(lambda _: self._changed(), names="value")
+
+    def _changed(self) -> None:
+        """The form no longer shows what was confirmed: the next cells must not use the old values."""
+        if self._values is not None:
+            self._values = None
+            self.message.value = "Settings changed: click <b>Use these settings</b> again."
 
     def _folder_changed(self, folder: Path) -> None:
-        self._values = None
+        self._changed()
         if self.kind == "review":
             from .workflow import swept_years
             years = swept_years(folder)

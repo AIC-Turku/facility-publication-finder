@@ -305,3 +305,38 @@ def test_threads_already_waiting_see_a_slow_answer_that_says_stop(monkeypatch):
         got = list(pool.map(http.fetch_result, [url] * 4))
     http.reset_circuit_breaker()
     assert [r.error for r in got] == ["host_exhausted"] * 4 and len(asked) == 1
+
+
+def test_crossref_is_asked_within_its_limits():
+    """5 requests a second and one at a time (its x-rate-limit and x-concurrency-limit, 12/2026)."""
+    assert http._SLOW["api.crossref.org"][1] >= 0.2
+
+
+def test_a_host_that_stopped_answering_is_not_asked_for_every_paper(monkeypatch):
+    http.reset_circuit_breaker()
+    asked = []
+
+    def down(request, timeout):
+        asked.append(request.full_url)
+        raise TimeoutError
+    monkeypatch.setattr(http, "_urlopen", down)
+    monkeypatch.setattr(http.time, "sleep", lambda s: None)
+    for _ in range(20):
+        http.fetch("https://down.example/x")
+    assert len(asked) == http.STOP_AFTER * 3 and http.unanswered() == {"down.example": 20}
+    http.reset_circuit_breaker()                           # the next run asks again
+    http.fetch("https://down.example/x")
+    assert len(asked) == http.STOP_AFTER * 3 + 3
+    http.reset_circuit_breaker()
+
+
+def test_a_new_run_respects_a_pause_that_is_not_over(monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(http.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(http, "_EXHAUSTED", {"busy.example", "back.example"})
+    monkeypatch.setattr(http, "_NOT_BEFORE", {"busy.example": 1600.0, "back.example": 900.0})
+    http.reset_circuit_breaker()
+    assert {"busy.example"} == http._EXHAUSTED
+    now[0] = 1601.0
+    http.reset_circuit_breaker()
+    assert set() == http._EXHAUSTED

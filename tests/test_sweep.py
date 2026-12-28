@@ -209,3 +209,30 @@ def test_papers_of_a_blocked_source_are_kept_from_the_earlier_harvest(monkeypatc
     papers = sweep.collect(2025, load())
     assert set(papers) == {"10.1000/old", "10.1000/new"}
     assert papers["10.1000/old"]["sources"] == ["utupub"] and papers["10.1000/old"]["title"] == "Old"
+
+
+def test_a_cached_text_of_another_article_is_replaced(monkeypatch, tmp_path):
+    monkeypatch.setenv("PUBS_DATA", str(tmp_path))
+    title = "Synthetic lipid droplets regulate imaginary organelles"
+    other = "The invented article about microscopy methods and fluorescent cells in detail. " * 40
+    sweep._store(2025, "10.1000/x", other, "crossref_fulltext")
+    monkeypatch.setattr(sweep, "collect", lambda year, cfg: {"10.1000/x": {"doi": "10.1000/x", "title": title,
+                                                                           "sources": ["utupub"]}})
+    found = [title + ". " + other]
+    monkeypatch.setattr(sweep, "resolve_text", lambda p, **k: sweep.sources and type(
+        "R", (), {"text": found[0], "source": "abo", "url": None, "license": None, "version": None})())
+    sweep.run(2025)
+    assert sweep.load_screened(2025)[0]["has_text"] and sweep.cached_text(2025, "10.1000/x") == (found[0], "abo")
+
+
+def test_a_source_that_failed_during_the_run_is_reported(monkeypatch, tmp_path, capsys):
+    from facility_pubs import http
+
+    def resolve(p):
+        http._note("https://www.utupub.fi/x", http.FetchResult(None, None, "", None, "timeout"))
+        http._note("https://publisher.example/x", http.FetchResult(None, None, "", None, "timeout"))
+        return None, None
+    _fake_run(monkeypatch, tmp_path, [{"doi": "10.1000/a", "sources": ["utupub"]}], resolve)
+    said = capsys.readouterr().err
+    assert "www.utupub.fi did not answer 1 requests" in said and "publisher.example" not in said
+    http.reset_circuit_breaker()

@@ -30,8 +30,9 @@ from functools import lru_cache
 import numpy as np
 
 from .config import data_root
+from .http import reset_circuit_breaker
 from .sweep import cached_text, load_screened, replace_file
-from .text import normalise, sentences
+from .text import matches_paper, normalise, sentences
 
 DEFAULT_MODEL = "BAAI/bge-small-en-v1.5"
 CHUNK_CHARS = 500
@@ -121,8 +122,11 @@ def paper_vectors(texts: dict[str, str], embedder) -> dict[str, tuple[np.ndarray
 def _existing_backend(model):
     """The backend whose stores already exist for `model` (most papers wins), so a notebook run
     on another runtime type (GPU vs CPU) reuses them instead of re-embedding every year."""
+    from importlib.util import find_spec
     best = (0, None)
-    for backend in ("sentence-transformers", "fastembed"):
+    for backend, module in (("sentence-transformers", "sentence_transformers"), ("fastembed", "fastembed")):
+        if not find_spec(module):     # stores made on another computer (Colab with a GPU)
+            continue
         n = sum(len(_load(p, f"{model}|{backend}")) for p in _emb_dir().glob(f"*__*{re.sub(r'[^A-Za-z0-9.-]+', '-', backend)}*.npz"))
         best = max(best, (n, backend), key=lambda x: x[0])
     return best[1]
@@ -177,12 +181,13 @@ def _known_text(r):
     to retry). Never raises: one failing paper never stops the build."""
     import gzip
     from .fulltext import resolve_text
+    from .http import temporary_failures
     from .sweep import _cache_path
     d = r["doi"]
     try:
         for y in sorted({str(r.get("year") or ""), str(r.get("published") or "")[:4]} - {""}):
             text = cached_text(int(y), d)[0]
-            if text:
+            if text and matches_paper(text, d, r.get("title")):
                 return text
         kpath = _cache_path("known", d)
         none = kpath.with_name(kpath.name.replace(".txt.gz", ".none"))
@@ -193,11 +198,11 @@ def _known_text(r):
             return None
         paper = {"doi": d, "title": r.get("title", ""), "pmcid": r.get("pmcid") or None,
                  "epmc_id": r.get("europepmc_id") or None}
+        failed = temporary_failures()
         res = resolve_text(paper)
         kpath.parent.mkdir(parents=True, exist_ok=True)
         if not res.text:
-            from .http import _EXHAUSTED
-            if not _EXHAUSTED:  # a host out of budget is not evidence that there is no text
+            if temporary_failures() == failed:   # a server that did not answer is no evidence
                 none.touch()
             return None
         replace_file(kpath, lambda f: f.write(gzip.compress(f"{res.source}\n{res.text}".encode())))
@@ -397,6 +402,7 @@ def run(years: Iterable[int], model: str = DEFAULT_MODEL, embedder=None,
     from .config import load
     from .papers import load_papers
     load()  # before any text is fetched: it also sets the pace agreed with a server
+    reset_circuit_breaker()
     embedder = embedder or Embedder(model, backend=_existing_backend(model) or "auto")
     known_rows = load_papers()
     filed = {r["doi"] for r in known_rows}
@@ -414,6 +420,6 @@ def run(years: Iterable[int], model: str = DEFAULT_MODEL, embedder=None,
         else:
             progress(f"{y}: no cached full text here (data/cache/{y}/) - run `facility-pubs sweep --year {y}` "
                      f"in this folder first; skipped")
-    rejected = set(rejected)
+    rejected = set(rejected) - filed     # filed since: no longer a counter-example
     return [rank_year(y, known_store, known_rows, other_years=ready, model=embedder.model_name,
                       rejected=rejected) for y in ready]

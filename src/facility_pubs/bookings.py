@@ -53,12 +53,23 @@ def load_bookings(path=None):
 
 
 def load_staff(path=None):
+    """{name_key} of the staff list: one "Lastname, Firstname" per line (quoted or not), with or
+    without a `name` header; in a table with more columns, its `name` column."""
     from .config import private_root
     path = Path(path or private_root() / "staff.csv")
     if not Path(path).exists():
         return set()
     with open(path, newline="", encoding="utf-8-sig") as f:
-        return {name_key(r["name"]) for r in csv.DictReader(f) if r.get("name")}
+        rows = [[c.strip() for c in r] for r in csv.reader(f) if any(c.strip() for c in r)]
+    header = [c.lower() for c in rows[0]] if rows else []
+    if "name" in header:
+        rows = rows[1:]
+        if len([c for c in header if c]) > 1:
+            if any(len(r) != len(header) for r in rows):
+                raise ValueError(f"{path}: a name with a comma needs quotes when there are more columns")
+            rows = [[r[header.index("name")]] for r in rows]
+    names = [", ".join(c for c in r if c) for r in rows]
+    return {name_key(n) for n in names if n}
 
 
 def booking_match(local_authors, paper_year, instruments_found, bookings):

@@ -1,3 +1,5 @@
+import pytest
+
 import urllib.parse
 
 from facility_pubs import sources
@@ -174,3 +176,50 @@ def test_openalex_rows_have_local_authors_units_and_open_pdfs(monkeypatch):
     assert len(pages) == 2 and [r["doi"] for r in rows] == ["10.1000/a"]
     assert rows[0]["local_authors"] == ["Example, Anna Maria"] and rows[0]["units"] == ["Dept of Biomedicine"]
     assert rows[0]["oa_pdfs"] == ["https://open.example.org/a.pdf"]
+
+
+@pytest.mark.parametrize("answer", [{"errCode": 500}, {"resultList": None},
+                                    {"hitCount": 3, "resultList": {"result": [{"doi": "10.1000/a"}]}}])
+def test_a_partial_europe_pmc_listing_is_an_error(monkeypatch, answer):
+    monkeypatch.setattr(sources, "get_json", lambda url, timeout: answer)
+    with pytest.raises(RuntimeError, match="Europe PMC"):
+        sources.europepmc_ack_search(2025, ["Invented Core"])
+
+
+def test_an_oai_error_is_not_the_end_of_the_list(monkeypatch):
+    answer = '<OAI-PMH><error code="{}">x</error></OAI-PMH>'
+    monkeypatch.setattr(sources, "fetch", lambda url, timeout: answer.format("badResumptionToken"))
+    with pytest.raises(RuntimeError, match="badResumptionToken"):
+        sources.abo_items(2025)
+    monkeypatch.setattr(sources, "fetch", lambda url, timeout: answer.format("noRecordsMatch"))
+    assert sources.abo_items(2025) == {}
+
+
+def _dspace(objects, pages):
+    return {"_embedded": {"searchResult": {"_embedded": {"objects": objects}, "page": {"totalPages": pages}}}}
+
+
+def test_an_unexpected_repository_answer_is_reported_as_one(monkeypatch):
+    for answer in ({"error": "x"}, _dspace([None], 1), _dspace([], 2)):
+        monkeypatch.setattr(sources, "get_json", lambda url, answer=answer: answer)
+        with pytest.raises(RuntimeError, match="repository search"):      # so `optional: true` applies
+            sources.utupub_items(2025)
+    item = {"uuid": "u", "metadata": {"dc.identifier.doi": [{"value": "10.1000/a"}], "dc.okm.discipline": [
+        {"value": " "}, {"value": None}, {"value": "3111 Biomedicine"}]}}
+    monkeypatch.setattr(sources, "get_json", lambda url: _dspace([{"_embedded": {"indexableObject": item}}], 1))
+    assert sources.utupub_items(2025)[0]["fields"] == ["3111"]
+
+
+def test_cleaning_a_doi_twice_changes_nothing():
+    assert sources._norm_doi("https://doi.org/10.1000/a/abstract/full") == "10.1000/a"
+
+
+def test_an_empty_europe_pmc_answer_does_not_lose_the_paper(monkeypatch):
+    monkeypatch.setattr(sources, "get_json", lambda url, timeout: {"resultList": None})
+    assert sources.europepmc_lookup_doi("10.1000/a") is None
+
+
+def test_europe_pmc_records_without_a_usable_doi_are_skipped(monkeypatch):
+    monkeypatch.setattr(sources, "get_json", lambda url, timeout: {"hitCount": 2, "resultList": {"result": [
+        {"doi": "unknown"}, {"doi": "10.1000/a/abstract/full"}]}})
+    assert [r["doi"] for r in sources.europepmc_ack_search(2025, ["Invented Core"])] == ["10.1000/a"]

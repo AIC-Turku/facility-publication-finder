@@ -3,7 +3,7 @@ import csv
 
 import pytest
 
-from facility_pubs.bookings import booking_match, import_openiris, load_bookings
+from facility_pubs.bookings import booking_match, import_openiris, load_bookings, load_staff
 
 openpyxl = pytest.importorskip("openpyxl")
 
@@ -59,3 +59,17 @@ def test_an_imported_booking_is_matched_to_a_paper_that_used_the_instrument(impo
     assert booking_match(["Head, Hanna"], 2024, ["another-instrument"], bookings) == (True, False)
     assert booking_match(["Head, Hanna"], 2015, [LSM880], bookings) == (False, False)
     assert booking_match(["Stranger, Sam"], 2024, [LSM880], bookings) == (False, False)
+
+
+@pytest.mark.parametrize("text", [
+    "Example, Ada\nSample, Bo\n", '"Example, Ada"\n"Sample, Bo"\n', "name\nExample, Ada\nSample, Bo\n",
+    'name\n"Example, Ada"\n"Sample, Bo"\n', 'name,role\n"Example, Ada",x\n"Sample, Bo",y\n'])
+def test_the_staff_list_is_read_as_the_notebook_describes_it(tmp_path, text):
+    (tmp_path / "staff.csv").write_text(text)
+    assert load_staff(tmp_path / "staff.csv") == {("example", "a"), ("sample", "b")}
+
+
+def test_a_staff_table_with_broken_names_is_refused(tmp_path):
+    (tmp_path / "staff.csv").write_text("name,role\nExample, Ada,x\n")
+    with pytest.raises(ValueError, match="needs quotes"):
+        load_staff(tmp_path / "staff.csv")

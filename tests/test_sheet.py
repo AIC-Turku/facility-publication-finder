@@ -1,3 +1,5 @@
+import pytest
+
 from facility_pubs import contacts, papers, sheet
 
 # fictitious people and addresses only
@@ -139,3 +141,82 @@ def test_marker_words_and_institutions_are_never_taken_for_names():
         assert c and c[0]["name"] == "", (text, c)
     assert contacts.corresponding_contacts("Correspondence: Maria Virtanen, mv@uni.example.org")[0]["name"] == "Maria Virtanen"
     assert contacts.corresponding_contacts("see logo@2x.png") == []
+
+
+def _saved(tmp_path, monkeypatch, text, encoding="utf-8"):
+    monkeypatch.setenv("PUBS_DATA", str(tmp_path))
+    (tmp_path / "2024").mkdir(exist_ok=True)
+    (tmp_path / "2024" / "validate.csv").write_bytes(text.encode(encoding))
+
+
+@pytest.mark.parametrize("sep", ",;\t")
+def test_verdicts_are_read_whatever_separator_excel_used(monkeypatch, tmp_path, sep):
+    _saved(tmp_path, monkeypatch, sep.join(["why", "doi", "verdict"]) + "\r\n" + sep.join(["x", "10.1000/a", "yes"]) + "\r\n")
+    assert [d["verdict"] for d in sheet.decisions([2024])] == ["yes"]
+
+
+def test_a_table_that_cannot_be_read_is_an_error_not_an_empty_one(monkeypatch, tmp_path):
+    _saved(tmp_path, monkeypatch, "Column1,Column2\n10.1000/a,yes\n")
+    with pytest.raises(ValueError, match="no 'doi' and 'verdict' columns"):
+        sheet.read_validate(2024)
+    _saved(tmp_path, monkeypatch, "doi,verdict,note\n10.1000/a,yes,pyydettiin lisää\n", "cp1252")
+    with pytest.raises(ValueError, match="UTF-8"):
+        sheet.read_validate(2024)
+
+
+def test_excel_reads_the_letters_of_the_tables(tmp_path):
+    sheet._write(tmp_path / "x.csv", ["name"], [{"name": "Äijö"}])
+    assert (tmp_path / "x.csv").read_bytes().startswith(b"\xef\xbb\xbf")
+
+
+def test_a_decision_saved_while_the_tables_are_made_is_kept(monkeypatch, tmp_path):
+    from facility_pubs import workflow
+    _setup_year(monkeypatch, tmp_path)
+    monkeypatch.setattr(sheet, "_default_contacts", lambda year: lambda dois: {})
+    workflow.refresh(2024, 200)
+
+    def slow_lookup(year):                             # a colleague clicks while the contacts are looked up
+        def contacts(dois):
+            sheet.set_verdict(2024, "10.1000/instr", "no", "no imaging", "meanwhile")
+            return {}
+        return contacts
+    monkeypatch.setattr(sheet, "_default_contacts", slow_lookup)
+    workflow.refresh(2024, 200)
+    saved = {r["doi"]: r for r in sheet.read_validate(2024)}["10.1000/instr"]
+    assert (saved["verdict"], saved["reason"], saved["note"]) == ("no", "no imaging", "meanwhile")
+
+
+def test_decided_papers_that_left_the_new_table_meanwhile_are_kept():
+    rows = [{"doi": "10.1000/a", "verdict": "", "reason": "", "note": ""}]
+    latest = [{"doi": "10.1000/B", "verdict": "yes"}, {"doi": "10.1000/c", "verdict": ""}]
+    assert [r["doi"] for r in sheet.keep_latest(rows, latest)] == ["10.1000/a", "10.1000/B"]
+
+
+def test_decisions_still_count_after_their_papers_are_filed(monkeypatch, tmp_path):
+    from facility_pubs import review, validation
+    fake = _setup_year(monkeypatch, tmp_path)
+    before, _ = sheet.build(2024, contacts=fake)
+    row = next(r for r in before["validate"] if r["doi"] == "10.1000/sim")
+    row.update(verdict="yes", reason="authors confirmed")
+    papers.write_papers(papers.load_papers() + [{"doi": "10.1000/sim", "year": 2024, "source": "staff-reviewed"},
+                                                {"doi": "10.1000/ack", "year": 2024, "source": "staff-reviewed"}])
+    after, to_file = sheet.build(2024, previous=before["validate"], contacts=fake)
+    kept = {r["doi"]: r for r in after["validate"]}
+    assert kept["10.1000/sim"]["why"] == row["why"] and str(kept["10.1000/sim"]["embedding_rank"]) == "2"
+    assert "10.1000/ack" not in kept and to_file == ""      # filed without a decision: nothing to keep
+    assert [r["doi"] for r in review.pending(after["validate"])] == ["10.1000/instr"]
+    sheet.write_tables(2024, after)
+    assert validation.feedback(sheet.decisions([2024]))["groups"]["check list"]["yes"] == 1
+
+
+def test_the_reason_a_paper_is_listed_is_the_right_one(monkeypatch, tmp_path):
+    _setup_year(monkeypatch, tmp_path)
+    rows = sheet.load_screened(2024) + [
+        {"doi": "10.1000/preprint", "priority": "check", "has_text": True, "acknowledgement": ["We thank the facility"]},
+        {"doi": "10.1000/unread", "priority": "check", "has_text": False}]
+    monkeypatch.setattr(sheet, "load_screened", lambda year: rows)
+    monkeypatch.setattr("facility_pubs.validation.load_screened", lambda year: rows)
+    tables, _ = sheet.build(2024, contacts=lambda dois: {})
+    assert [(r["doi"], r["why"]) for r in tables["validate"]][:4] == [
+        ("10.1000/ack", sheet.WHY_ACK), ("10.1000/preprint", sheet.WHY_ACK),
+        ("10.1000/instr", sheet.WHY_INSTRUMENT), ("10.1000/unread", sheet.WHY_UNREAD)]

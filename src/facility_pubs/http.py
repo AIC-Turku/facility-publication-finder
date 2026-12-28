@@ -25,13 +25,58 @@ def _host(url):
     return urllib.parse.urlsplit(url).netloc.lower()
 
 
+# Until when a host asked to be left alone, requests in a row it did not answer, and all of those.
+_NOT_BEFORE = {}
+_IN_A_ROW = {}
+_UNANSWERED = {}
+STOP_AFTER = 5     # unanswered requests in a row (each already tried three times): the host is down
+
+
 def reset_circuit_breaker():
+    """A new run: ask every host again, except one whose requested pause is not over."""
     with _LOCK:
-        _EXHAUSTED.clear()
+        _EXHAUSTED.intersection_update({h for h, t in _NOT_BEFORE.items() if t > time.monotonic()})
+        _IN_A_ROW.clear()
+        _UNANSWERED.clear()
+
+
+def unanswered():
+    """{host: requests it did not answer} since the last reset: their papers may have a text after all."""
+    with _LOCK:
+        return dict(_UNANSWERED)
+
+
+def _note(url, result):
+    """Stop asking a host that has stopped answering: with timeouts each paper costs minutes."""
+    host = _host(url)
+    with _LOCK:
+        if _temporary(result) or result.error == "bot_challenge":
+            _UNANSWERED[host] = _UNANSWERED.get(host, 0) + 1
+            _IN_A_ROW[host] = _IN_A_ROW.get(host, 0) + 1
+            if _IN_A_ROW[host] >= STOP_AFTER:
+                _EXHAUSTED.add(host)
+        elif result.ok or result.status < 500:
+            _IN_A_ROW[host] = 0
 
 
 # Hosts asked slowly, one request at a time: {host: [lock, seconds, earliest start of the next request]}.
-_SLOW = {}
+# Crossref allows 5 requests a second and one at a time (x-rate-limit-limit, x-concurrency-limit; 12/2026).
+_SLOW = {"api.crossref.org": [threading.Lock(), 0.21, float("-inf")]}
+
+_FAILURES = threading.local()
+
+
+def temporary_failures():
+    """How many requests of this thread have failed for a reason that may pass (no connection, too
+    many requests, server error). Compare before and after: "no text" is only certain without any."""
+    return getattr(_FAILURES, "count", 0)
+
+
+def _temporary(result):
+    if result.status is None or result.status == 429:
+        return True
+    # Europe PMC answers 500 for each text that is not open access
+    return result.status >= 500 and not result.final_url.endswith("/fullTextXML")
 
 
 def _site(url):
@@ -85,6 +130,7 @@ def _heed_too_many(exc, url):
     if (raw is not None and raw > LONG_WAIT_SECONDS) or "budget" in body:
         with _LOCK:
             _EXHAUSTED.add(_host(url))
+            _NOT_BEFORE[_host(url)] = time.monotonic() + (raw or 0)
         raise _HostExhausted from exc
     _put_off(url, _retry_after_seconds(exc.headers, 10))
 
@@ -154,6 +200,15 @@ class FetchResult:
 
 
 def fetch_result(url, timeout=60, tries=3, data=None, headers=None):
+    """_fetch(), counting the failures that may pass (temporary_failures)."""
+    result = _fetch(url, timeout, tries, data, headers)
+    if not result.ok and _temporary(result):
+        _FAILURES.count = temporary_failures() + 1
+    _note(url, result)
+    return result
+
+
+def _fetch(url, timeout, tries, data, headers):
     """Fetch bytes and preserve HTTP/transport outcome.
 
     401/403/404/410 are returned immediately as explicit failures. 429 and

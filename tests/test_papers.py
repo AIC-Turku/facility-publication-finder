@@ -1,5 +1,6 @@
 import re
 
+import pytest
 import yaml
 
 from facility_pubs import papers
@@ -162,3 +163,33 @@ def test_add_papers_files_the_dois_of_a_text_file(empty_confirmed_papers, tmp_pa
     out = capsys.readouterr().out
     assert "+ 10.1000/b" in out and "! 10.1000/zzz    # not found in Crossref" in out and "1 not filed" in out
     assert [p["doi"] for p in papers.load_papers()] == ["10.1000/b"]
+
+
+@pytest.mark.parametrize("line, year", [
+    ("10.1000/a, 2024", 2024), ("10.1000/a;2024", 2024), ("10.1000/a (2024)", 2024), ("10.1000/a - 2024", 2024),
+    ("10.1000/a|2024", 2024), ("https://doi.org/10.1000%2Fa 2024", 2024), ("(10.1000/a) 2024", 2024),
+    ("10.1000/a, 2024-05-01", None), ("10.1000/a, 20245", None), ("10.1000/a, Nature 2024", None)])
+def test_a_year_is_read_after_any_usual_separator(line, year):
+    ((_, doi, found),) = papers.parse_dois(line)
+    assert (doi, found) == ("10.1000/a", year)
+
+
+def test_a_server_that_does_not_answer_files_nothing(empty_confirmed_papers, monkeypatch):
+    from facility_pubs import http
+    down = {"api.crossref.org"}
+
+    def answer(url, *a):
+        if any(h in url for h in down):
+            return http.FetchResult(None, None, url, None, "timeout")
+        return http.FetchResult(b'{"message": {"title": ["A"], "issued": {"date-parts": [[2024]]}}, "resultList": {}}',
+                                200, url, "application/json")
+    monkeypatch.setattr(http, "_fetch", answer)
+    with pytest.raises(SystemExit, match="Crossref does not answer"):
+        papers.add_papers("10.1000/a")
+    down.clear()
+    down.add("www.ebi.ac.uk")
+    with pytest.raises(SystemExit, match="Europe PMC does not answer"):
+        papers.add_papers("10.1000/a")
+    assert papers.load_papers() == []
+    down.clear()
+    assert papers.add_papers("10.1000/a")[0]["added"] == ["10.1000/a"]

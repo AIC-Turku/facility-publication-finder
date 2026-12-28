@@ -83,14 +83,15 @@ def start(year: int, at_once: int = 1, revisit: Iterable[str] = (),
     if not rows:
         raise SystemExit(f"no {sheet.table_path(year, 'validate')}: run the 'Rank' step for {year} first")
     queue = pending(rows, revisit)
-    total = len(queue)
     box, status = w.VBox(), w.HTML()
-    state = {"done": 0}
+    state = {"total": len(queue)}
 
     def card(row, n):
-        out = w.HTML(_card_html(row, find_links(year, row["doi"]), n, total))
-        reason = w.Dropdown(options=REASON_OPTIONS, description="reason", layout=w.Layout(width="460px"))
-        note = w.Text(placeholder="note (optional)", layout=w.Layout(width="460px"))
+        out = w.HTML(_card_html(row, find_links(year, row["doi"]), n, state["total"]))
+        _, why, said = sheet.decision(row)      # shown again: a click must not erase them
+        options = REASON_OPTIONS + [why] * (why not in REASON_OPTIONS)
+        reason = w.Dropdown(options=options, value=why, description="reason", layout=w.Layout(width="460px"))
+        note = w.Text(value=said, placeholder="note (optional)", layout=w.Layout(width="460px"))
         buttons = {v: w.Button(description=v, button_style=s, layout=w.Layout(width="90px"))
                    for v, s in (("yes", "success"), ("likely", "info"), ("no", "danger"), ("skip", ""))}
         message = w.HTML()
@@ -102,7 +103,7 @@ def start(year: int, at_once: int = 1, revisit: Iterable[str] = (),
                     finish(panel, f"<i>skipped (comes back next time)</i>: {html.escape(row['doi'])}")
                     return
                 try:
-                    sheet.set_verdict(year, row["doi"], verdict, reason.value, note.value)
+                    sheet.set_verdict(year, row["doi"], verdict, reason.value, note.value, shown=row)
                 except Exception as exc:  # noqa: BLE001 - shown in the card, nothing is lost
                     message.value = f"<span style='color:red'>not saved: {html.escape(str(exc))}</span>"
                     return
@@ -114,11 +115,15 @@ def start(year: int, at_once: int = 1, revisit: Iterable[str] = (),
 
     def finish(panel, text):
         panel.children = (w.HTML(text),)
-        state["done"] += 1
         if all(len(c.children) == 1 for c in box.children):
             show_next()
 
     def show_next():
+        now = {r["doi"]: r for r in sheet.read_validate(year)}      # a colleague may review the same year
+        left = [r for r in queue if sheet.decision(now.get(r["doi"], r)) == sheet.decision(r)]
+        state["total"] -= len(queue) - len(left)
+        queue[:] = left
+        total = state["total"]
         batch = [queue.pop(0) for _ in range(min(at_once, len(queue)))]
         start_n = total - len(queue) - len(batch) + 1
         box.children = [card(r, start_n + i) for i, r in enumerate(batch)]

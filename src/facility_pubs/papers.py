@@ -23,8 +23,9 @@ from .sources import _norm_doi
 
 FIELDS = ["doi", "title", "journal", "published", "type", "pmid", "pmcid", "europepmc_id",
           "source", "added"]
-_DOI = re.compile(r"10\.\d{4,9}/[^\s,;<>\"']+", re.I)
-_YEAR = re.compile(r"\b(19[89]\d|20\d\d)\b")
+_DOI = re.compile(r"10\.\d{4,9}/[^\s,;|<>\"']+", re.I)
+_SLASH = re.compile(r"(\b10\.\d{4,9})%2F", re.I)          # a link copied with its slash encoded
+_YEAR_AFTER = re.compile(r"[)\]\"'>]?(?:\s*[,;|:(\[\u2013\u2014-]\s*|\s+)[(\[]?((?:19[89]|20\d)\d)\b(?![/.-]?\d)")
 
 
 def papers_dir(facility: str | None = None) -> Path:
@@ -85,9 +86,10 @@ def _facility_name(facility=None):
 def parse_dois(text: str) -> list[tuple[str, str | None, int | None]]:
     """[(line, doi or None, year or None)] for the non-comment lines of a pasted text: one entry per
     DOI (a line may hold several), the year only when it directly follows its DOI
-    ("10.1000/x 2024"), so a citation year elsewhere on the line is never taken."""
+    ("10.1000/x 2024", "10.1000/x; 2024", "10.1000/x (2024)"), so a citation year elsewhere on the line is never taken."""
     out = []
     for line in text.splitlines():
+        line = _SLASH.sub(r"\1/", line)
         line = line.split("    #")[0]           # an earlier note is replaced, not repeated
         if not line.strip() or line.lstrip().startswith("#"):
             continue
@@ -96,19 +98,34 @@ def parse_dois(text: str) -> list[tuple[str, str | None, int | None]]:
             out.append((line, None, None))
         for m in matches:
             doi = _norm_doi(m.group(0)) or None
-            y = re.match(r"\s+((?:19[89]|20\d)\d)\b", line[m.end():])
+            y = _YEAR_AFTER.match(line[m.end():])
             out.append((line, doi, int(y.group(1)) if y else None))
     return out
 
 
-def metadata(dois: Iterable[str]) -> dict[str, dict]:
-    """{doi: public metadata} from Crossref (bibliographic) and Europe PMC (identifiers)."""
-    from .known import bibliographic, europepmc_records
+def _crossref_work(doi: str) -> dict:
+    """The Crossref record, or {} when Crossref does not know the DOI."""
+    from .http import temporary_failures
     from .sources import crossref_work
+    failed = temporary_failures()
+    work = crossref_work(doi)
+    if not work and temporary_failures() > failed:
+        raise SystemExit(f"Crossref does not answer (asked for {doi}): nothing was filed or checked. Try again later.")
+    return work
+
+
+def metadata(dois: Iterable[str]) -> dict[str, dict]:
+    """{doi: public metadata} from Crossref (bibliographic) and Europe PMC (identifiers). A server that
+    does not answer is an error, not an unknown DOI."""
+    from .http import temporary_failures
+    from .known import bibliographic, europepmc_records
     dois = sorted(set(dois))
     with ThreadPoolExecutor(max_workers=8) as pool:
-        cross = {d: bibliographic(w) for d, w in zip(dois, pool.map(crossref_work, dois))}
+        cross = {d: bibliographic(w) for d, w in zip(dois, pool.map(_crossref_work, dois))}
+    failed = temporary_failures()
     epmc = europepmc_records(dois) if dois else {}
+    if temporary_failures() > failed:
+        raise SystemExit("Europe PMC does not answer: nothing was filed. Try again later.")
     out = {}
     for d in dois:
         c = cross.get(d) or {}
@@ -180,10 +197,8 @@ def check_papers(base: set[str], facility: str | None = None,
     acknowledged the facility, no notes, no e-mail addresses); every DOI not in `base` must
     resolve (`resolves`, default: Crossref knows it) and say how it was confirmed (`source`)."""
     if resolves is None:
-        from .sources import crossref_work
-
         def resolves(doi: str) -> bool:
-            return bool(crossref_work(doi))
+            return bool(_crossref_work(doi))
     folder = papers_dir(facility)
     problems, seen, new = [], {}, []
     for path in sorted(folder.glob("*.yaml")) if folder.exists() else []:

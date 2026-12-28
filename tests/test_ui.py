@@ -148,3 +148,17 @@ def test_version_status_and_check_never_fail():
     def offline(u):
         raise OSError("no network")
     assert "could not be checked" in ui.check_version("https://github.com/o/repo", "nb", "1.0.0", fetch=offline)
+
+
+def test_settings_changed_after_confirming_must_be_confirmed_again(tmp_path, monkeypatch):
+    monkeypatch.setattr("facility_pubs.cli.main", lambda argv: None)
+    for y in ("2024", "2025"):
+        (tmp_path / "d" / y).mkdir(parents=True)
+        (tmp_path / "d" / y / "screened.jsonl").write_text("")
+    s = ui.Settings(_facilities(tmp_path), kind="review", colab=False, start=tmp_path / "d", today=TODAY)
+    for change in (lambda: setattr(s.year, "value", 2024), lambda: setattr(s.top_n, "value", 50)):
+        assert s.confirm() and s.require()
+        change()
+        assert "Settings changed" in s.message.value
+        with pytest.raises(SystemExit):
+            s.require()

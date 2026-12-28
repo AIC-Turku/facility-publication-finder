@@ -1,8 +1,10 @@
 """Text normalisation, PDF extraction and evidence-sentence selection."""
 import re
 
-_HYPHEN_BREAK = re.compile(r"(\w)[-­]\s+(\w)")
+_HYPHEN_BREAK = re.compile("(\\w)[-\u00ad]\\s+(\\w)")
 _SPACE = re.compile(r"\s+")
+_HYPHENS = re.compile("[\u2010\u2011]|(?<=[A-Za-z])\u2013(?=[A-Z0-9])")      # "LSM\u2011880", "CSU\u2013W1"
+_INVISIBLE = re.compile("[\u00ad\u200b\u2060\ufeff]")                       # soft hyphen, zero-width characters
 _SENTENCE = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9(])")
 
 
@@ -15,7 +17,8 @@ def normalise(text: str) -> str:
     """
     if not text:
         return ""
-    return _SPACE.sub(" ", _HYPHEN_BREAK.sub(r"\1\2", text)).strip()
+    text = _HYPHEN_BREAK.sub(r"\1\2", _HYPHENS.sub("-", text))
+    return _SPACE.sub(" ", _INVISIBLE.sub("", text)).strip()
 
 
 def pdf_text(data):

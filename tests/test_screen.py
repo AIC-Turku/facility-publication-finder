@@ -504,3 +504,36 @@ def test_the_pavone_nanoindenter_is_named_but_authors_called_pavone_are_not(cfg)
               "Gels were measured with a Piuma nanoindenter (Optics11 Life, Amsterdam).",
               "Two-photon imaging followed Pavone and colleagues."):
         assert not pavone.matches(s), s
+
+
+@pytest.mark.parametrize("text", [
+    "We thank the Cell Imag\u2010\ning and Cytom\u2010\netry Core.", "We thank the Cell Imag\u2011 ing and Cyto\u00admetry Core.",
+    "We thank the Cell\u00a0Imaging and Cytometry\u200b Core."])
+def test_typographic_hyphens_and_invisible_characters_do_not_hide_the_facility(cfg, text):
+    assert screen(text + PAD, cfg)["category"] == "A"
+
+
+@pytest.mark.parametrize("dash", "\u2010\u2011\u2013-")
+def test_an_instrument_is_found_whatever_its_dash(cfg, dash):
+    found = screen(f"Cells were imaged with a CSU{dash}W1 spinning disk and an LSM{dash}880." + PAD, cfg)["instruments_strong"]
+    assert "scope-3i-csu-w1-spinning-disk" in found and "scope-zeiss-lsm-880-with-airyscan" in found
+
+
+def test_thanks_count_although_the_sentence_also_names_flowing_software(cfg):
+    t = "We thank the Cell Imaging and Cytometry Core for help; data were analysed with Flowing Software."
+    assert screen(t + PAD, cfg)["category"] == "A"
+
+
+def test_imaging_done_at_the_facility_with_its_address_is_not_an_affiliation(cfg):
+    t = "Imaging was done at the Cell Imaging and Cytometry Core, Tykist\u00f6katu 6, FI-20520 Turku."
+    assert screen(t + PAD, cfg)["category"] == "A"
+
+
+def test_the_lsm880_is_found_next_to_another_zeiss(cfg):
+    r = screen("Cells were imaged with Zeiss LSM 880 and LSM 980 microscopes." + PAD, cfg)
+    assert "scope-zeiss-lsm-880-with-airyscan" in r["instruments_strong"]
+
+
+def test_a_temperature_is_not_a_place_where_imaging_was_done(cfg):
+    r = screen("Images were acquired at 37 C with the Invented imaging platform." + PAD, cfg)
+    assert not r["credited_elsewhere"]

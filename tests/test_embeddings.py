@@ -196,7 +196,8 @@ def test_no_text_marker_is_not_written_when_a_host_is_out_of_budget(monkeypatch,
     class Res:
         text, source = None, None
 
-    monkeypatch.setattr(fulltext, "resolve_text", lambda paper: calls.append(1) or Res())
+    monkeypatch.setattr(fulltext, "resolve_text", lambda paper: calls.append(
+        http.fetch("https://www.ebi.ac.uk/x")) or Res())
     monkeypatch.setattr(http, "_EXHAUSTED", {"www.ebi.ac.uk"})
     row = {"doi": "10.1/y", "year": "2020", "title": "T"}
     E._known_text(row), E._known_text(row)
@@ -238,3 +239,29 @@ def test_ranking_alone_also_keeps_the_agreed_pace(monkeypatch):
     seen = []
     monkeypatch.setattr(emb, "build_known", lambda *a, **k: seen.append(set(http._SLOW)) or {})
     assert emb.run([2024], embedder=object()) == [] and seen == [{"utupub.fi"}]
+
+
+@pytest.mark.parametrize("status, url, tried_again", [
+    (None, "https://api.crossref.org/works/x", True), (429, "https://api.crossref.org/works/x", True),
+    (500, "https://www.ebi.ac.uk/search", True), (404, "https://api.crossref.org/works/x", False),
+    (500, "https://www.ebi.ac.uk/PMC1/fullTextXML", False)])        # the answer for a text that is not open
+def test_a_server_that_does_not_answer_is_not_taken_for_no_text(monkeypatch, status, url, tried_again):
+    """Seen 12/2026: Crossref refused most requests, and those papers were left out for a month."""
+    import facility_pubs.fulltext as fulltext
+    from facility_pubs import http
+    monkeypatch.setattr(http, "_fetch", lambda url, *a: http.FetchResult(None, status, url, None, "x"))
+    asked = []
+    monkeypatch.setattr(fulltext, "resolve_text", lambda paper: asked.append(http.fetch(url)) or fulltext.TextResult(None, None))
+    row = {"doi": "10.1000/y", "year": 2020, "title": "T"}
+    assert E._known_text(row) is None and E._known_text(row) is None
+    assert len(asked) == (2 if tried_again else 1)
+
+
+def test_stores_made_on_another_computer_do_not_choose_a_missing_program(monkeypatch):
+    import importlib.util
+    v = {"10.1000/a": (np.ones(3, dtype=np.float32), "t")}
+    E._save(E.store_path("2024", "m|sentence-transformers"), v, "m|sentence-transformers")
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name: None if name == "sentence_transformers" else name)
+    assert E._existing_backend("m") is None
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name: name)
+    assert E._existing_backend("m") == "sentence-transformers"

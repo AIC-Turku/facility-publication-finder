@@ -49,9 +49,9 @@ def screen(text: str | None, cfg, local: bool = True, meta: dict | None = None) 
             m = p.search(s)
             if not m:
                 continue
-            if cfg.flowing.search(s):
+            if cfg.flowing.search(s) and not _thanks(s):
                 ack_flowing.append(s)
-            elif (cfg.affiliation.search(s) or cfg.postal.search(s)) and not _acknowledging(s):
+            elif (cfg.affiliation.search(s) or cfg.postal.search(s)) and not (_acknowledging(s) or _DONE_AT.search(s)):
                 ack_affil.append(s)
             else:
                 ack.append(s)
@@ -264,6 +264,7 @@ def _score(r, meta, cfg):
 # a postal address marks an author-affiliation line (10.1002/test.000010:
 # "... Cell imaging and Cytometry (CIC) Core Turku Bioscience ... FI-20520 Turku, Finland")
 # (the postal patterns are facility.yaml `postal_patterns`)
+_DONE_AT = re.compile(r"\b(done|acquired|recorded) (at|in) the\b", re.I)      # no affiliation line says so
 _CYTOMETRY = re.compile(r"flow cytomet|cell sort|FACS|Fortessa|NovoCyte|CytoFLEX|Accuri", re.I)
 
 
@@ -287,6 +288,11 @@ def _staff_thanked_keys(sentences_, keys):
     pats = [re.compile(rf"\b{re.escape(first)}\w*\.?\s+{re.escape(last)}\b", re.I)
             for last, first in keys if last and first]
     return any(p.search(s) for p in pats for s in sentences_)
+
+
+def _thanks(sentence):
+    """The sentence thanks somebody: more than the source of a program ("Flowing Software, ... Core")."""
+    return any(w in sentence.lower() for w in ("acknowledg", "thank", "grateful"))
 
 
 def _acknowledging(sentence):

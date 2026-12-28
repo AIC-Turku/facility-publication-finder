@@ -40,7 +40,15 @@ def clean_authors(names):
 
 
 def _norm_doi(value):
-    """Canonicalize common DOI wrappers without damaging valid DOI punctuation."""
+    """Canonicalize common DOI wrappers without damaging valid DOI punctuation. Repeated until nothing
+    changes ("…/abstract/full"), so that a DOI is the same however often it is cleaned."""
+    doi = _clean_doi(value)
+    while doi and (again := _clean_doi(doi)) != doi:
+        doi = again
+    return doi
+
+
+def _clean_doi(value):
     value = urllib.parse.unquote(str(value or "")).strip()
     value = re.sub(r"^(?:urn:doi:|doi:\s*)", "", value, flags=re.I)
     value = re.sub(r"^https?://(?:dx\.)?doi\.org/", "", value, flags=re.I)
@@ -61,7 +69,7 @@ def _norm_doi(value):
 # --------------------------------------------------------------------- UTUPub
 def _values(metadata: dict, key: str) -> list[str]:
     """The values of one DSpace metadata field."""
-    return [v["value"] for v in metadata.get(key, [])]
+    return [v["value"] for v in metadata.get(key) or [] if (v.get("value") or "").strip()]
 
 
 def _dspace_failure(base_url, page):
@@ -86,10 +94,16 @@ def utupub_items(year, base_url=UTUPUB, query="dc.year.issued:{year} AND dc.rela
         d = get_json(f"{base_url}/discover/search/objects?{q}")
         if not d:
             raise RuntimeError(_dspace_failure(base_url, page))
-        res = d["_embedded"]["searchResult"]
-        for o in res["_embedded"]["objects"]:
-            it = o["_embedded"]["indexableObject"]
-            m = it["metadata"]
+        try:
+            res = d["_embedded"]["searchResult"]
+            pages = res["page"]["totalPages"]
+            found = [o["_embedded"]["indexableObject"] for o in res["_embedded"]["objects"]]
+            found = [(it["uuid"], it["metadata"]) for it in found if it]
+        except (KeyError, TypeError):
+            raise RuntimeError(f"repository search at {base_url}: unexpected answer on page {page}") from None
+        if not found and page < pages:       # never take a part of the year for all of it
+            raise RuntimeError(f"repository search at {base_url}: page {page} of {pages} is empty: try again later")
+        for uuid, m in found:
             g = lambda k, m=m: _values(m, k)
             items.append({
                 "doi": next((d for f in doi_fields for d in map(_norm_doi, g(f)) if d), ""),
@@ -100,23 +114,24 @@ def utupub_items(year, base_url=UTUPUB, query="dc.year.issued:{year} AND dc.rela
                 "fields": sorted({x.split()[0] for x in g("dc.okm.discipline")}),
                 "local_authors": clean_authors(g("dc.okm.affiliatedauthor")),
                 "units": [re.sub(r"^fi=[^|]*\|en=|\|$", "", u) for u in g("dc.contributor.organization")],
-                "utupub_uuid": it["uuid"],
+                "utupub_uuid": uuid,
                 "dspace_base": base_url,
             })
         page += 1
-        if page >= res["page"]["totalPages"]:
+        if page >= pages:
             return items
 
 
-def utupub_text(uuid, base_url=UTUPUB):
-    """Extracted full text, or None when there is no file or it is embargoed."""
+def utupub_text(uuid, base_url=UTUPUB, accept=str.strip):
+    """The first extracted full text that `accept`s (an item may start with a supplement), or None
+    when there is no such file or it is embargoed."""
     b = get_json(f"{base_url or UTUPUB}/core/items/{uuid}/bundles?embed=bitstreams")
     for bundle in (b or {}).get("_embedded", {}).get("bundles", []):
         if bundle["name"] != "TEXT":
             continue
         for bs in bundle["_embedded"]["bitstreams"]["_embedded"]["bitstreams"]:
             t = fetch(bs["_links"]["content"]["href"])
-            if t and t.strip():  # some TEXT files are only whitespace
+            if t and accept(t):  # some TEXT files are only whitespace
                 return t
     return None
 
@@ -143,6 +158,9 @@ def abo_items(year, base_url=ABO_OAI, set_spec="publications:year{year}", file_p
             root = ET.fromstring(x)
         except ET.ParseError as exc:
             raise RuntimeError("ÅA OAI-PMH returned invalid XML") from exc
+        for node in root.iter():
+            if _xml_local(node.tag) == "error" and node.get("code") != "noRecordsMatch":
+                raise RuntimeError(f"ÅA OAI-PMH harvest stopped: {node.get('code')} {node.text or ''}".strip())
 
         for rec in (node for node in root.iter() if _xml_local(node.tag) == "record"):
             identifiers = []
@@ -301,14 +319,16 @@ def _europepmc_rows(query, year, timeout, max_pages, page_size):
             "resultType": "lite",
         })
         d = get_json(f"{EPMC}/search?{q}", timeout=timeout)
-        if not d:
+        if not d or not isinstance(d.get("resultList"), dict):
             # never return silently truncated results: 8 papers in 2025 came only from here
-            raise RuntimeError(f"Europe PMC search failed after {len(hits)} hits")
-        page = d.get("resultList", {}).get("result", [])
+            raise RuntimeError(f"Europe PMC search failed after {len(hits)} hits: try again later")
+        page = d["resultList"].get("result") or []
         hits += page
         nxt = d.get("nextCursorMark")
         if not page or not nxt or nxt == cursor:
             cursor = None
+            if len(hits) < int(d.get("hitCount") or 0):
+                raise RuntimeError(f"Europe PMC gave {len(hits)} of {d['hitCount']} hits: try again later")
             break
         cursor = nxt
 
@@ -322,7 +342,7 @@ def _europepmc_rows(query, year, timeout, max_pages, page_size):
         "epmc_id": h.get("id") if h.get("source") == "PPR" else None,
         "open_access": h.get("isOpenAccess") != "N",
         "year": year,
-    } for h in hits if h.get("doi")]
+    } for h in hits if _norm_doi(h.get("doi"))]
     if truncated:
         for row in rows:
             row["discovery_truncated"] = True
@@ -348,7 +368,7 @@ def europepmc_lookup_doi(doi):
         "resultType": "lite",
     })
     data = get_json(f"{EPMC}/search?{q}", timeout=60) or {}
-    hits = data.get("resultList", {}).get("result", [])
+    hits = (data.get("resultList") or {}).get("result") or []
     if not hits:
         return None
     hit = hits[0]

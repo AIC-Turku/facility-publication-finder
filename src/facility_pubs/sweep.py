@@ -14,11 +14,12 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import sources
-from . import candidates
+from . import candidates, http
 from .config import data_root, load, private_root
 from .bookings import load_bookings, load_staff
 from .screen import screen
 from .fulltext import resolve_text
+from .text import matches_paper
 
 
 
@@ -195,6 +196,7 @@ def completed_dois(path, year=None):
 
 def run(year: int, config_path: Path | None = None, workers: int = 4, limit: int | None = None,
         openalex_api_key: str | None = None) -> None:
+    http.reset_circuit_breaker()
     cfg = load(config_path) if config_path else load()
     out_dir = data_root() / str(year)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -219,6 +221,8 @@ def run(year: int, config_path: Path | None = None, workers: int = 4, limit: int
 
     def _work(p):
         cached, cached_src = cached_text(year, p["doi"])
+        if cached is not None and not matches_paper(cached, p["doi"], p.get("title")):
+            cached = None     # another paper's text: look for the right one
         text, src = (cached, cached_src) if cached is not None and cache_is_reusable(year, p["doi"]) \
             else (None, None)
         if text is None:
@@ -262,10 +266,20 @@ def run(year: int, config_path: Path | None = None, workers: int = 4, limit: int
             fp.flush()
             if n % 100 == 0:
                 _log(f"  screened {n}/{len(todo)}")
+    for host, n in sorted(http.unanswered().items()):
+        if host in _source_hosts(cfg):
+            _log(f"WARNING: {host} did not answer {n} requests. Papers may lack their text for that reason: "
+                 f"run this year again later, it only looks for the missing ones.")
     # re-apply the rules to every cached paper with today's repository metadata
     # (author lists, units and field codes change after the first harvest)
     rescreen(year, config_path=config_path, fresh=papers)
     return out
+
+
+def _source_hosts(cfg):
+    """The servers most texts come from (publishers' own sites often refuse programs, which is normal)."""
+    own = [s.get("base_url") for s in cfg.institutional_sources]
+    return {http._host(u) for u in (*own, sources.UTUPUB, sources.ABO_OAI, sources.EPMC, sources.CROSSREF) if u}
 
 
 def private_dir(year: int) -> Path:
@@ -312,7 +326,6 @@ def _rescreen_one(args):
     text, _ = cached_text(year, r["doi"])
     if text is None:
         return r, False
-    from .text import matches_paper
     if not matches_paper(text, r["doi"], (fresh or {}).get("title") or r.get("title")):
         text = ""  # cached text belongs to another paper: screen as "no usable text"
     keep = ("doi", "title", "journal", "year", "type", "fields", "local_authors", "units",

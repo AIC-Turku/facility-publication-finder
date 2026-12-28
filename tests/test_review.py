@@ -76,3 +76,28 @@ def test_the_widget_needs_the_table(isolated_folders):
     pytest.importorskip("ipywidgets")
     with pytest.raises(SystemExit, match="run the 'Rank' step"):
         review.start(2024)
+
+
+def test_two_people_reviewing_the_same_year_never_overwrite_each_other(isolated_folders):
+    pytest.importorskip("ipywidgets")
+    _table(isolated_folders)
+    mine = review.start(2025, find_links=lambda y, d: [])
+    sheet.set_verdict(2025, "10.1000/p0", "no", "no imaging", "theirs")          # shown to me now
+    sheet.set_verdict(2025, "10.1000/p1", "yes", "", "theirs")                    # next in my list
+    (buttons,), (card,) = _buttons(mine)
+    buttons["yes"].click()
+    assert "not saved" in card.children[4].value and "somebody else" in card.children[4].value
+    assert {r["doi"]: r["note"] for r in sheet.read_validate(2025)}["10.1000/p0"] == "theirs"
+    buttons["skip"].click()
+    assert "10.1000/p2" in mine.children[1].children[0].children[0].value          # p1 is not offered again
+    assert "1 of 2 left" in mine.children[0].value
+
+
+def test_a_paper_shown_again_keeps_its_reason_and_note(isolated_folders):
+    pytest.importorskip("ipywidgets")
+    _table(isolated_folders, n=1)
+    sheet.set_verdict(2025, "10.1000/p0", "likely", "my own reason", "wrote to the authors")
+    (buttons,), _ = _buttons(review.start(2025, revisit=["likely"], find_links=lambda y, d: []))
+    buttons["yes"].click()
+    (row,) = sheet.read_validate(2025)
+    assert (row["verdict"], row["reason"], row["note"]) == ("yes", "my own reason", "wrote to the authors")

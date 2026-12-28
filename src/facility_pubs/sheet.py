@@ -3,6 +3,7 @@
   validate.csv       the papers to check, most likely first, with the reason and evidence:
                      * new: acknowledges the facility (not yet a confirmed paper)
                      * new: facility instrument, no acknowledgement
+                     * new: Europe PMC match, no full text to check
                      * reads like facility papers (embedding check list, top N not yet flagged)
                      and the staff's verdict (yes / likely / no), reason and note, filled in the
                      notebook (review.py) or by hand.
@@ -13,12 +14,13 @@
                      Contacts are looked up only for these papers (data minimisation).
   search_misses.csv  confirmed papers the search did not flag, and why (to improve the rules).
 
-Verdicts already given are always carried over (also for papers that left the list).
+Verdicts already given are always carried over (also for papers that left the list or are filed).
 E-mail addresses live only in the facility's working-data folder (Drive), never in the repo.
 """
 from collections.abc import Callable, Iterable
 from pathlib import Path
 import csv
+import io
 import os
 import re
 from concurrent.futures import ThreadPoolExecutor
@@ -40,9 +42,11 @@ VALIDATE_COLUMNS = ["why", "doi", "link", "title", "journal", "acknowledges_faci
 CONTACT_COLUMNS = ["name", "email", "status", "papers", "dois", "titles", "acknowledges_facility",
                    "grant_cited"]
 MISSES_COLUMNS = ["doi", "link", "title", "why_missed", "priority", "category", "score_reasons"]
+DECISION = ("verdict", "reason", "note")
 TABLES = {"validate": VALIDATE_COLUMNS, "contacts": CONTACT_COLUMNS, "search_misses": MISSES_COLUMNS}
 WHY_ACK = "new: acknowledges the facility"
 WHY_INSTRUMENT = "new: facility instrument, no acknowledgement"
+WHY_UNREAD = "new: Europe PMC match, no full text to check"
 WHY_SIMILAR = "reads like facility papers"
 WHY_EARLIER = "earlier verdict (no longer a candidate)"
 
@@ -61,8 +65,7 @@ def _verdicts(rows):
     than yes / likely / no is an error (never guessed)."""
     out = {}
     for r in rows or []:
-        v, why, n = (str(r.get(k) or "").strip() for k in ("verdict", "reason", "note"))
-        v = v.lower()
+        v, why, n = decision(r)
         if v and v not in VERDICTS:
             raise ValueError(f"{r.get('doi')}: verdict {v!r} is not one of {', '.join(VERDICTS)}")
         if r.get("doi") and (v or why or n):
@@ -115,6 +118,7 @@ def build(year: int, previous: Iterable[dict] = (), top_n: int = 200,
         confirmed = load_papers()
     conf = {p["doi"]: p for p in confirmed if int(p["year"]) == int(year)}
     all_confirmed = {p["doi"] for p in confirmed}
+    previous = list(previous or [])
     kept = _verdicts(previous)
     text = text or (lambda d: _paper_text(year, d))
     summary = year_summary(year) if rows else {"new_report": [], "new_check": [], "missed": {}}
@@ -124,13 +128,20 @@ def build(year: int, previous: Iterable[dict] = (), top_n: int = 200,
 
     # most likely first: acknowledged, then instrument evidence, then the check list by rank
     cand = [(WHY_ACK, d) for d in by_rank(summary["new_report"]) if d not in all_confirmed]
-    cand += [(WHY_INSTRUMENT, d) for d in by_rank(summary["new_check"]) if d not in all_confirmed]
+    check = [d for d in by_rank(summary["new_check"]) if d not in all_confirmed]
+    groups = {d: WHY_ACK if rows[d].get("acknowledgement") else WHY_INSTRUMENT if rows[d].get("has_text") else
+              WHY_UNREAD for d in check}
+    cand += [(why, d) for why in (WHY_ACK, WHY_INSTRUMENT, WHY_UNREAD) for d in check if groups[d] == why]
     similar = [d for d in by_rank(ranked) if d not in all_confirmed and d not in flagged]
     cand += [(f"{WHY_SIMILAR} (rank {ranked[d]})", d) for d in similar[:top_n]]
     listed = {d for _, d in cand}
-    in_validate = {r.get("doi", "").strip().lower() for r in previous or []}
-    for d in sorted((set(kept) & in_validate) - listed - all_confirmed):
-        cand.append((WHY_EARLIER, d))
+    before = {(r.get("doi") or "").strip().lower(): r for r in previous or []}
+    for d in sorted((set(kept) & set(before)) - listed):
+        if d not in all_confirmed:
+            cand.append((WHY_EARLIER, d))
+        elif kept[d][0]:      # filed since: the decision still tells how well the search works
+            cand.append((before[d].get("why") or WHY_EARLIER, d))
+            ranked.setdefault(d, before[d].get("embedding_rank") or "")
 
     validated = {d: v for d, (v, _, _) in kept.items() if v in ("yes", "likely") and d not in all_confirmed}
     contacts = contacts or _default_contacts(year)
@@ -224,11 +235,14 @@ def _write(path: Path, columns: list[str], rows: list[dict]) -> None:
     """Atomic: a reader (or a crash) never sees half a file."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".csv.tmp")
-    with tmp.open("w", newline="", encoding="utf-8") as f:
+    with tmp.open("w", newline="", encoding="utf-8-sig") as f:      # the mark makes Excel read ä and ö
         w = csv.DictWriter(f, fieldnames=columns, extrasaction="ignore")
         w.writeheader()
         w.writerows(rows)
-    os.replace(tmp, path)
+    try:
+        os.replace(tmp, path)
+    except PermissionError:       # Windows: a file open in Excel cannot be replaced
+        raise PermissionError(f"cannot write {path}: close it in Excel (or any other program) and try again") from None
 
 
 def write_tables(year: int, tables: dict[str, list[dict]]) -> list[Path]:
@@ -241,17 +255,40 @@ def write_tables(year: int, tables: dict[str, list[dict]]) -> list[Path]:
 
 
 def read_validate(year: int) -> list[dict]:
-    """Rows of the year's validate.csv ([] before the first `build`)."""
+    """Rows of the year's validate.csv ([] before the first `build`). Excel may have saved it with
+    semicolons or tabs. A file whose papers and verdicts cannot be read is an error: taken for an
+    empty one, the next refresh would erase every verdict."""
     path = table_path(year, "validate")
     if not path.exists():
         return []
-    with path.open(newline="", encoding="utf-8-sig") as f:
-        return list(csv.DictReader(f))
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError:
+        raise ValueError(f"{path} is not saved as UTF-8: save it in Excel as 'CSV UTF-8'") from None
+    for delimiter in ",;\t":
+        rows = csv.DictReader(io.StringIO(text, newline=""), delimiter=delimiter)
+        if {"doi", "verdict"} <= set(rows.fieldnames or []):
+            return list(rows)
+    raise ValueError(f"{path} has no 'doi' and 'verdict' columns: restore its first line, or an earlier version of "
+                     "the file (nothing was changed)")
 
 
-def set_verdict(year: int, doi: str, verdict: str, reason: str = "", note: str = "") -> None:
+def keep_latest(rows: list[dict], latest: list[dict]) -> list[dict]:
+    """`rows` (a new validate table) with the decisions of `latest` (the file as it is now), so that
+    those saved while the table was being made are kept."""
+    now = {(r.get("doi") or "").strip().lower(): r for r in latest}
+    out = []
+    for r in rows:
+        new = now.pop(r["doi"], None)
+        out.append({**r, **{k: new.get(k) or "" for k in DECISION}} if new else r)
+    return out + [r for d, r in now.items() if d and str(r.get("verdict") or "").strip()]
+
+
+def set_verdict(year: int, doi: str, verdict: str, reason: str = "", note: str = "",
+                shown: dict | None = None) -> None:
     """Record one decision in validate.csv (re-read first, so decisions saved meanwhile from
-    another session are kept). verdict "" clears it."""
+    another session are kept). verdict "" clears it. shown: the row the decision was based on; when
+    somebody decided this paper since, it is an error and their decision stays."""
     verdict = verdict.strip().lower()
     if verdict and verdict not in VERDICTS:
         raise ValueError(f"verdict {verdict!r} is not one of {', '.join(VERDICTS)}")
@@ -259,8 +296,18 @@ def set_verdict(year: int, doi: str, verdict: str, reason: str = "", note: str =
     hit = [r for r in rows if r.get("doi", "").strip().lower() == doi.strip().lower()]
     if not hit:
         raise ValueError(f"{doi} is not in {table_path(year, 'validate')}")
+    if shown is not None and decision(hit[0]) != decision(shown):
+        v, why, n = decision(hit[0])
+        raise ValueError(f"decided by somebody else meanwhile: {v or 'no verdict'} {why} {n}".strip()
+                         + ". Theirs is kept; 'skip' goes on")
     hit[0].update(verdict=verdict, reason=reason, note=note)
     _write(table_path(year, "validate"), VALIDATE_COLUMNS, rows)
+
+
+def decision(row: dict) -> tuple[str, ...]:
+    """(verdict, reason, note) of a row of validate.csv."""
+    v, why, n = (str(row.get(k) or "").strip() for k in DECISION)
+    return v.lower(), why, n
 
 
 def decisions(years: Iterable[int]) -> list[dict]:
@@ -270,7 +317,7 @@ def decisions(years: Iterable[int]) -> list[dict]:
         for r in read_validate(y):
             v = str(r.get("verdict") or "").strip().lower()
             if v:
-                out.append({"year": int(y), "doi": r["doi"].strip().lower(), "why": r.get("why", ""),
+                out.append({"year": int(y), "doi": r["doi"].strip().lower(), "why": r.get("why") or "",
                             "embedding_rank": r.get("embedding_rank", ""), "verdict": v,
                             "reason": r.get("reason", ""), "note": r.get("note", "")})
     return out

@@ -254,7 +254,6 @@ instruments:
     strength: strong
     components: ['Airyscan( detector)?(?! ?2)', '32[- ]channel GaAsP|Quasar', 'ZEN (2\.3 )?(SP1 )?black']
     pattern: LSM[\s-]?880|LSM880|Zeiss\W{0,3}880\b|\b880\W{0,3}(LSM|confocal|Airyscan)
-    exclude: airyscan 2|LSM[\s-]?9[08]0
   scope-3i-csu-w1-spinning-disk:
     strength: strong
     components: ['Photometrics Evolve|Evolve (512|EMCCD|10 MHz)', 'ORCA[- ]?Flash ?4(\.0)?', 'SlideBook', 'LaserStack', 'X-?Cite XLED', '3i Vector|Vector (FRAP|photomanipulation)']

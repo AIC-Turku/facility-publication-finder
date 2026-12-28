@@ -22,6 +22,9 @@ from .http import fetch_result, get_json
 from .text import pdf_text
 
 OPENALEX = "https://api.openalex.org/works"
+# A shorter web page is taken for a title and abstract. Kept as the full text, it would hide that the
+# acknowledgements were never read, and the paper would not be looked up again.
+MIN_WEB_PAGE_CHARS = 10000
 
 
 @dataclass(frozen=True)
@@ -45,7 +48,7 @@ class DownloadTextResult:
 def _html_text(value):
     if not value:
         return None
-    value = re.sub(r"(?is)<(script|style).*?>.*?</\1>", " ", value)
+    value = re.sub(r"(?is)<(script|style)(?=[\s>])[^>]*>.*?</\1\s*>", " ", value)
     value = re.sub(r"(?i)<br\s*/?>|</p>|</div>|</li>|</h[1-6]>", "\n", value)
     value = re.sub(r"<[^>]+>", " ", value)
     value = html.unescape(value)
@@ -66,7 +69,8 @@ def _download(url, timeout=90):
             fetched.error or "fetch_failed",
         )
     data = fetched.body or b""
-    text = pdf_text(data) if data[:4] == b"%PDF" else _html_text(data.decode("utf-8", "ignore"))
+    is_pdf = data[:4] == b"%PDF"
+    text = pdf_text(data) if is_pdf else _html_text(data.decode("utf-8", "ignore"))
     if not text:
         return DownloadTextResult(
             None,
@@ -77,6 +81,8 @@ def _download(url, timeout=90):
         )
     from .text import validate_article_text
     accepted, _, reason = validate_article_text(text)
+    if accepted and not is_pdf and len(text) < MIN_WEB_PAGE_CHARS:
+        accepted, reason = False, "abstract_page"
     if not accepted:
         return DownloadTextResult(
             None,
@@ -181,15 +187,16 @@ def _usable(text, paper=None):
 def resolve_text(paper: dict, openalex_api_key: str | None = None) -> TextResult:
     """Resolve searchable text for one DOI-bearing paper."""
     if paper.get("utupub_uuid"):
-        text = sources.utupub_text(paper["utupub_uuid"], paper.get("dspace_base"))
+        text = sources.utupub_text(paper["utupub_uuid"], paper.get("dspace_base"),
+                                   lambda t: _usable(t, paper))
         if _usable(text, paper):   # the repository's item page: the open copy staff can read
             base = (paper.get("dspace_base") or sources.UTUPUB).removesuffix("/server/api")
             return TextResult(text, "utupub", url=f"{base}/items/{paper['utupub_uuid']}")
 
-    if paper.get("abo_files"):
-        text = sources.abo_text(paper["abo_files"])
+    for url in paper.get("abo_files") or []:     # the first file may be a supplement
+        text = sources.abo_text([url])
         if _usable(text, paper):
-            return TextResult(text, "abo", url=paper["abo_files"][0])
+            return TextResult(text, "abo", url=url)
 
     pmcid, ppr, open_access = paper.get("pmcid"), paper.get("epmc_id"), paper.get("open_access")
     if not (pmcid or ppr) and paper.get("doi"):
@@ -209,7 +216,7 @@ def resolve_text(paper: dict, openalex_api_key: str | None = None) -> TextResult
 
     for link in crossref_text_links(doi):
         text = _download_text(link["url"])
-        if text:
+        if text and _usable(text, paper):
             return TextResult(text, "crossref_fulltext", url=link["url"])
 
     for url in paper.get("oa_pdfs") or []:  # open-access copies listed by the OpenAlex source
@@ -222,7 +229,7 @@ def resolve_text(paper: dict, openalex_api_key: str | None = None) -> TextResult
     openalex_key = openalex_api_key or os.getenv("OPENALEX_API_KEY")
     for location in (openalex_oa_locations(doi, api_key=openalex_key) if openalex_key else []):
         text = _download_text(location["url"])
-        if text:
+        if text and _usable(text, paper):
             return TextResult(
                 text,
                 "openalex_oa",
