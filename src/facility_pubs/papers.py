@@ -100,12 +100,12 @@ def parse_dois(text: str) -> list[tuple[str, str | None, int | None]]:
         if not matches:
             out.append((line, None, None))
         years = [_YEAR_AFTER.match(line[m.end():]) for m in matches]
-        # "2023: 10.1000/x; 2024: 10.1000/y": a year between two DOIs belongs to either of them, unless
-        # it is in brackets or the last DOI is followed by its own
-        unclear = len(matches) > 1 and (not years[-1] or re.search(r"\b(19[89]|20\d)\d\b", line[:matches[0].start()]))
+        # "2023: 10.1000/x; 2024: 10.1000/y": a year stands before the first DOI, so those between two DOIs
+        # may belong to the next one. Only years in brackets are taken then, if the last DOI has its own.
+        unclear = len(matches) > 1 and re.search(r"\b(19[89]|20\d)\d\b", line[:matches[0].start()])
         for m, y in zip(matches, years):
             doi = _norm_doi(m.group(0)) or None
-            year = y and (y["c"] or not unclear and (y["a"] or y["b"]))
+            year = y and (y["c"] or y["a"] or y["b"]) if not unclear else y and years[-1] and y["c"]
             out.append((line, doi, int(year) if year else None))
     return out
 

@@ -201,8 +201,6 @@ def abo_items(year, base_url=ABO_OAI, set_spec="publications:year{year}", file_p
                 entry["files"] = sorted(set(entry["files"]) | set(files))
                 entry["authors"] = sorted(set(entry["authors"]) | set(creators))
 
-        if not out:
-            _warn(f"{base_url} lists no papers for {year}: is that right for this year (see `set` in facility.yaml)?")
         token = next(
             (
                 (node.text or "").strip()
@@ -215,6 +213,8 @@ def abo_items(year, base_url=ABO_OAI, set_spec="publications:year{year}", file_p
             f"{base_url}?verb=ListRecords&resumptionToken={urllib.parse.quote(token)}"
             if token else None
         )
+    if not out:
+        _warn(f"{base_url} lists no papers for {year}: is that right for this year (see `set` in facility.yaml)?")
     return out
 
 def abo_text(files):

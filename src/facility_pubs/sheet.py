@@ -274,7 +274,8 @@ def read_validate(year: int) -> list[dict]:
         raise ValueError(f"{path} is not saved as UTF-8: save it in Excel as 'CSV UTF-8'") from None
     for delimiter in ",;\t":
         rows = csv.DictReader(io.StringIO(text, newline=""), delimiter=delimiter)
-        if {"doi", "verdict"} <= set(rows.fieldnames or []):
+        names = rows.fieldnames or []
+        if {"doi", "verdict"} <= set(names) and not any(";" in n for n in names):
             rows = [r for r in rows if any(r.values())]
             for r in rows:      # e.g. Excel put each line into one cell
                 doi = _norm_doi(r["doi"])
@@ -283,9 +284,23 @@ def read_validate(year: int) -> list[dict]:
                                      "Restore an earlier version of the file, and open it in Excel with "
                                      "Data > From Text/CSV (nothing was changed)")
                 r.update({k: v or "" for k, v in r.items()}, doi=doi)      # Excel leaves out empty last cells
-            return rows
-    raise ValueError(f"{path} has no 'doi' and 'verdict' columns: restore its first line, or an earlier version of "
+            return _one_row_per_paper(rows, path)
+    raise ValueError(f"{path} has no 'doi' and 'verdict' columns, or they are mixed up: restore its first line, or an earlier version of "
                      "the file (nothing was changed)")
+
+
+def _one_row_per_paper(rows, path):
+    """A paper listed twice (a pasted line) keeps its decision, whichever row holds it."""
+    out = {}
+    for r in rows:
+        first = out.setdefault(r["doi"], r)
+        verdicts = {decision(x)[0] for x in (first, r)} - {""}
+        if len(verdicts) > 1:
+            raise ValueError(f"{path}: {r['doi']} is listed twice, with the verdicts {' and '.join(sorted(verdicts))}. "
+                             "Delete one of the two lines (nothing was changed)")
+        for k in DECISION:
+            first[k] = first.get(k) or r.get(k) or ""
+    return list(out.values())
 
 
 def keep_latest(rows: list[dict], latest: list[dict]) -> list[dict]:

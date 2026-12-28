@@ -242,3 +242,22 @@ def test_a_table_saved_without_its_empty_last_cells_is_read(monkeypatch, tmp_pat
     _saved(tmp_path, monkeypatch, "why;doi;verdict;reason;note\nx;10.1000/a;yes;;\nx;https://doi.org/10.1000/B\n")
     assert [(r["doi"], r["verdict"], r["note"]) for r in sheet.read_validate(2024)] == [
         ("10.1000/a", "yes", ""), ("10.1000/b", "", "")]
+
+
+@pytest.mark.parametrize("lines", [["10.1000/a,yes,mine", "https://doi.org/10.1000/A,,"], ["10.1000/a,,", "10.1000/a,yes,mine"]])
+def test_a_paper_listed_twice_keeps_its_verdict(monkeypatch, tmp_path, lines):
+    _saved(tmp_path, monkeypatch, "\n".join(["doi,verdict,note", *lines]) + "\n")
+    (row,) = sheet.read_validate(2024)
+    assert (row["doi"], row["verdict"], row["note"]) == ("10.1000/a", "yes", "mine")
+
+
+def test_two_different_verdicts_for_one_paper_are_an_error(monkeypatch, tmp_path):
+    _saved(tmp_path, monkeypatch, "doi,verdict\n10.1000/a,yes\n10.1000/a,no\n")
+    with pytest.raises(ValueError, match="listed twice, with the verdicts no and yes"):
+        sheet.read_validate(2024)
+
+
+def test_a_header_that_excel_mixed_up_is_an_error(monkeypatch, tmp_path):
+    _saved(tmp_path, monkeypatch, "why,doi,verdict,note;\nx,10.1000/a,,;yes\n")
+    with pytest.raises(ValueError, match="restore its first line"):
+        sheet.read_validate(2024)

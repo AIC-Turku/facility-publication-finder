@@ -558,6 +558,7 @@ def test_an_address_followed_by_the_abstract_is_still_an_affiliation(cfg):
 @pytest.mark.parametrize("text", [
     "Data were analysed with Flowing Software, and we thank the Cell Imaging and Cytometry Core (CIC) for help.",
     "Flowing Software was used for the analysis and we thank the Cell Imaging and Cytometry Core for help.",
+    "Data were analysed with Flowing Software, gratefully acknowledging the Cell Imaging and Cytometry Core.",
     "Images were acquired at the Turku Bioscience Cell Imaging Core, Tykist\u00f6katu 6, FI-20520 Turku."])
 def test_real_use_is_kept_next_to_the_software_or_the_address(cfg, text):
     assert screen(text + PAD, cfg)["category"] == "A"
