@@ -1,5 +1,7 @@
 import urllib.error
 
+import pytest
+
 from facility_pubs import http
 
 
@@ -41,8 +43,8 @@ class _Response:
 
 def test_fetch_result_preserves_success_metadata(monkeypatch):
     monkeypatch.setattr(
-        http.urllib.request,
-        "urlopen",
+        http,
+        "_urlopen",
         lambda req, timeout=60: _Response(
             body=b"article",
             status=200,
@@ -68,7 +70,7 @@ def test_fetch_result_preserves_restricted_status(monkeypatch):
             None,
         )
 
-    monkeypatch.setattr(http.urllib.request, "urlopen", denied)
+    monkeypatch.setattr(http, "_urlopen", denied)
     result = http.fetch_result("https://example.org/restricted", tries=1)
     assert not result.ok
     assert result.status == 403
@@ -102,7 +104,7 @@ def test_exhausted_host_is_skipped_for_the_rest_of_the_run(monkeypatch):
         raise urllib.error.HTTPError(req.full_url, 429, "Too Many Requests", headers,
                                      io.BytesIO(b'{"message": "Insufficient budget."}'))
 
-    monkeypatch.setattr(http.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(http, "_urlopen", fake_urlopen)
     monkeypatch.setattr(http.time, "sleep", lambda s: (_ for _ in ()).throw(AssertionError("slept")))
     first = http.fetch_result("https://api.openalex.org/works?x=1")
     second = http.fetch_result("https://api.openalex.org/works?x=2")
@@ -130,7 +132,7 @@ def test_a_browser_challenge_is_named_and_never_retried(monkeypatch):
         raise urllib.error.HTTPError(request.full_url, 403, "Forbidden",
                                      _Headers("text/html", cf_mitigated="challenge"), None)
 
-    monkeypatch.setattr(http.urllib.request, "urlopen", challenged)
+    monkeypatch.setattr(http, "_urlopen", challenged)
     assert http.fetch_result("https://repository.example.org/api").error == "bot_challenge"
     assert len(calls) == 1
 
@@ -141,7 +143,7 @@ def test_no_wait_after_the_last_attempt(monkeypatch):
     def broken(request, timeout):
         raise urllib.error.URLError("down")
 
-    monkeypatch.setattr(http.urllib.request, "urlopen", broken)
+    monkeypatch.setattr(http, "_urlopen", broken)
     monkeypatch.setattr(http.time, "sleep", waits.append)
     assert not http.fetch_result("https://example.org/x", tries=3).ok
     assert waits == [1, 2]
@@ -180,7 +182,7 @@ def test_a_slow_host_gets_one_request_at_a_time_and_apart(monkeypatch):
         starts.append(time.monotonic())
         return Answer()
 
-    monkeypatch.setattr(http.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(http, "_urlopen", urlopen)
     http.ask_slowly("https://www.repository.example.org/server/api", 0.1)
     urls = ["https://www.repository.example.org/a", "https://repository.example.org/b"] * 2   # with and without www
     with ThreadPoolExecutor(4) as pool:
@@ -206,7 +208,69 @@ def test_retries_of_a_slow_host_also_wait_their_turn(monkeypatch):
         raise urllib.error.URLError("down")
     monkeypatch.setattr(http.time, "sleep", sleep)
     monkeypatch.setattr(time, "monotonic", lambda: clock[0])
-    monkeypatch.setattr(http.urllib.request, "urlopen", broken)
+    monkeypatch.setattr(http, "_urlopen", broken)
     http.ask_slowly("https://repository.example.org", 5)
     assert not http.fetch_result("https://repository.example.org/x", tries=2).ok
     assert waits == [1, 4]                                                 # the retry pause, then the rest of the 5 s
+
+
+def test_every_redirect_to_a_slow_host_waits_its_turn(monkeypatch):
+    """urllib itself would follow the redirects at once; only its connection is replaced here."""
+    import io
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    from email.message import Message
+    from urllib.response import addinfourl
+
+    hits = []
+    steps = {"/other": "https://www.slow.example.org/a", "/a": "/b", "/loop": "/loop"}
+
+    def connect(self, request):
+        hits.append((time.monotonic(), request.full_url.split("/")[2]))
+        step, headers = steps.get(request.selector), Message()
+        if step:
+            headers["Location"] = step
+        answer = addinfourl(io.BytesIO(b"ok"), headers, request.full_url, 302 if step else 200)
+        answer.msg = "Found" if step else "OK"
+        return answer
+
+    monkeypatch.setattr(http.urllib.request.HTTPSHandler, "https_open", connect)
+    monkeypatch.setattr(http, "_SLOW", {})
+    http.ask_slowly("https://slow.example.org/", 0.1)
+    with ThreadPoolExecutor(3) as pool:
+        got = list(pool.map(http.fetch_result, ["https://other.example.org/other"] * 3))
+    assert [(r.body, r.final_url) for r in got] == [(b"ok", "https://www.slow.example.org/b")] * 3
+    starts = sorted(t for t, host in hits if host == "www.slow.example.org")
+    assert len(starts) == 6 and min(b - a for a, b in zip(starts, starts[1:])) > 0.09
+    assert "too many redirects" in http.fetch_result("https://other.example.org/loop", tries=1).error
+
+
+@pytest.mark.parametrize("retry_after, requests", [("5", 2), ("600", 1)])
+def test_a_slow_host_that_says_wait_is_left_alone_by_every_thread(monkeypatch, retry_after, requests):
+    import time
+    from email.message import Message
+    from io import BytesIO
+
+    http.reset_circuit_breaker()
+    monkeypatch.setattr(http, "_SLOW", {})
+    clock, starts, queued = [100.0], [], []
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+    url = "https://repository.example.org/x"
+
+    def sleep(seconds):
+        clock[0] += seconds
+
+    def busy(request, timeout):
+        starts.append(clock[0])
+        headers = Message()
+        headers["Retry-After"] = retry_after
+        raise urllib.error.HTTPError(url, 429, "Too Many Requests", headers, BytesIO(b""))
+
+    monkeypatch.setattr(http.time, "sleep", sleep)
+    monkeypatch.setattr(http, "_urlopen", busy)
+    http.ask_slowly(url, 1)
+    http.fetch_result(url, tries=1)
+    queued.append(http.fetch_result(url, tries=1))
+    http.reset_circuit_breaker()
+    assert len(starts) == requests and queued[0].status == 429
+    assert all(b - a >= 5 for a, b in zip(starts, starts[1:]))

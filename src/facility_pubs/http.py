@@ -18,6 +18,7 @@ USER_AGENT = "Mozilla/5.0 (compatible; facility-publication-finder/0.1)"
 _EXHAUSTED = set()
 _LOCK = threading.Lock()
 LONG_WAIT_SECONDS = 120
+MAX_REDIRECTS = 10
 
 
 def _host(url):
@@ -29,7 +30,7 @@ def reset_circuit_breaker():
         _EXHAUSTED.clear()
 
 
-# Hosts asked slowly, one request at a time: {host: [lock, seconds, start of the last request]}.
+# Hosts asked slowly, one request at a time: {host: [lock, seconds, earliest start of the next request]}.
 _SLOW = {}
 
 
@@ -51,11 +52,56 @@ def _turn(url):
         yield
         return
     with slow[0]:
-        wait = slow[2] + slow[1] - time.monotonic()
-        if wait > 0:
+        while (wait := slow[2] - time.monotonic()) > 0:   # again: the host may have asked for a longer pause
             time.sleep(wait)
-        slow[2] = time.monotonic()
+        slow[2] = time.monotonic() + slow[1]
         yield
+
+
+def _put_off(url, seconds):
+    """A slow host said when to come back: no thread asks it before."""
+    slow = _SLOW.get(_site(url))
+    if slow:
+        slow[2] = max(slow[2], time.monotonic() + seconds)
+
+
+class _Redirected(Exception):
+    def __init__(self, request):
+        self.request = request
+
+
+class _HostExhausted(Exception):
+    pass
+
+
+class _OneHop(urllib.request.HTTPRedirectHandler):
+    """Hands a redirect back instead of following it, so that every hop waits for its host's turn."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        fp.close()
+        raise _Redirected(super().redirect_request(req, fp, code, msg, headers, newurl))
+
+
+def _urlopen(request, timeout):
+    return urllib.request.build_opener(_OneHop).open(request, timeout=timeout)
+
+
+@contextmanager
+def _open(request, timeout):
+    """The response, after any redirects; each request takes its own turn."""
+    for _ in range(MAX_REDIRECTS + 1):
+        with _turn(request.full_url):
+            if _host(request.full_url) in _EXHAUSTED:   # said so while this request waited
+                raise _HostExhausted
+            try:
+                response = _urlopen(request, timeout=timeout)
+            except _Redirected as hop:
+                request = hop.request
+                continue
+            with response:
+                yield response
+            return
+    raise urllib.error.URLError("too many redirects")
 
 
 def _retry_after_raw(headers):
@@ -102,7 +148,7 @@ def fetch_result(url, timeout=60, tries=3, data=None, headers=None):
     for attempt in range(tries):
         try:
             req = urllib.request.Request(url, data=data, headers=hdrs)
-            with _turn(url), urllib.request.urlopen(req, timeout=timeout) as response:
+            with _open(req, timeout) as response:
                 return FetchResult(
                     body=response.read(),
                     status=getattr(response, "status", None) or response.getcode(),
@@ -110,6 +156,8 @@ def fetch_result(url, timeout=60, tries=3, data=None, headers=None):
                     content_type=response.headers.get_content_type()
                     if response.headers else None,
                 )
+        except _HostExhausted:
+            return FetchResult(None, 429, url, None, "host_exhausted")
         except urllib.error.HTTPError as exc:
             last = FetchResult(
                 body=None,
@@ -133,8 +181,9 @@ def fetch_result(url, timeout=60, tries=3, data=None, headers=None):
                 # for the rest of the run instead of stalling every later request.
                 if (raw is not None and raw > LONG_WAIT_SECONDS) or "budget" in body:
                     with _LOCK:
-                        _EXHAUSTED.add(host)
+                        _EXHAUSTED.add(_host(last.final_url))
                     return FetchResult(None, 429, last.final_url, last.content_type, "host_exhausted")
+                _put_off(last.final_url, _retry_after_seconds(exc.headers, 10 * (attempt + 1)))
                 if attempt + 1 < tries:
                     time.sleep(_retry_after_seconds(exc.headers, 10 * (attempt + 1)))
                 continue

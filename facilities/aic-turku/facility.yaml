@@ -34,7 +34,7 @@ institutional_sources:
     adapter: openalex
     institutions: [05vghhr25, 029pk6x14, 05dbzj528]   # ROR: Univ. of Turku, Åbo Akademi, Turku Univ. Hospital
     science_fields_only: true      # leaves out papers whose main topic is social science
-    skip_hosts: [www.utupub.fi]    # already read above: do not ask for the same file twice
+    skip_hosts: [www.utupub.fi]    # read above; its PDFs stay a last resort when there is an OpenAlex key
 
 # Author-affiliation lines (postal addresses) are not acknowledgements.
 postal_patterns: \bFI-?\s?\d{5}\b|\b20[0-9]{3} (Turku|Åbo|Abo)\b|Tykistökatu|Artillerigatan

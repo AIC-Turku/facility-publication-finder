@@ -191,6 +191,9 @@ def _validate(raw: dict, path: Path) -> None:
         if not src.get("name") or src.get("adapter") not in ADAPTERS:
             raise ValueError(f"{path}: institutional source {src!r} needs a name and an adapter "
                              f"({' or '.join(ADAPTERS)})")
+        if src["adapter"] == "dspace7" and not src.get("base_url"):
+            raise ValueError(f"{path}: institutional source {src['name']}: dspace7 needs a base_url, "
+                             "such as https://repository.example.edu/server/api")
         pause = src.get("seconds_between_requests", 0)
         if isinstance(pause, bool) or not isinstance(pause, (int, float)) or not 0 <= pause <= 60:
             raise ValueError(f"{path}: institutional source {src['name']}: seconds_between_requests must be "

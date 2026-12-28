@@ -71,8 +71,10 @@ def test_the_agreed_pace_is_checked_and_reaches_every_request(tmp_path, monkeypa
     for wrong in ("fast", -1, True, 600):
         with pytest.raises(ValueError, match="seconds_between_requests must be"):
             loaded(seconds_between_requests=wrong)
-    with pytest.raises(ValueError, match="needs a base_url"):
-        loaded(seconds_between_requests=2, base_url="")
+    with pytest.raises(ValueError, match="dspace7 needs a base_url"):   # never another repository by default
+        loaded(base_url="")
+    with pytest.raises(ValueError, match="seconds_between_requests needs a base_url"):
+        loaded(adapter="openalex", institutions=["x"], seconds_between_requests=2, base_url="")
     assert not http._SLOW
     loaded(seconds_between_requests=2)
     assert {host: slow[1] for host, slow in http._SLOW.items()} == {"repository.example.edu": 2}
