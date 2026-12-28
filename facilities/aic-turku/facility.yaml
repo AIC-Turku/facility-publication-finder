@@ -53,6 +53,10 @@ acknowledgement_patterns:
   - turku.{0,80}imaging core
   - euro-?bio ?imaging.{0,60}turku
   - turku.{0,60}euro-?bio ?imaging
+  # the imaging facility named with its centre, Turku Bioscience (owner's decision, 12/2026); not its other units
+  - (?<!electron )(imaging|microscopy)( (and|&) (flow )?cytometry)?( (core|unit|facility|platform)){1,2}( \(\w+\))?,? \(?((of|at|in|from) )?(the )?turku bioscience
+  - cell imaging (and|&) (flow )?cytometry,? \(?((of|at|in|from) )?(the )?turku bioscience
+  - turku bioscience( cent(er|re))? ((cell|advanced|light|confocal) )?(imaging|microscopy)( (and|&) (flow )?cytometry)? (core|unit|facility|platform)
   # the Institute of Biomedicine Imaging Center and the Medisiina Imaging Centre are part of AIC
   - medisiina imaging cent(er|re)
   - institute of biomedicine imaging cent(er|re)

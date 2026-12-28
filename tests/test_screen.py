@@ -567,3 +567,22 @@ def test_real_use_is_kept_next_to_the_software_or_the_address(cfg, text):
 def test_the_software_cited_with_commas_is_not_use(cfg):
     t = "We thank the patients; data were analysed with Flowing Software 2.5.1, Cell Imaging Core, Turku."
     assert screen(t + PAD, cfg)["category"] != "A"
+
+
+@pytest.mark.parametrize("name", [
+    "imaging facility of Turku Bioscience Centre", "imaging core at Turku Bioscience", "microscopy unit, Turku Bioscience",
+    "Turku Bioscience microscopy core facility", "Turku Bioscience Centre imaging facility",
+    "Cell Imaging and Cytometry Unit of Turku Bioscience Centre", "Cell Imaging and Cytometry, Turku Bioscience"])
+def test_the_imaging_facility_of_turku_bioscience_is_the_facility(cfg, name):
+    """The owner's decision (12/2026)."""
+    r = screen(f"We thank the {name} for help." + PAD, cfg)
+    assert r["category"] == "A" and not r["credited_elsewhere"]
+
+
+@pytest.mark.parametrize("text", [
+    "We thank the electron microscopy facility of Turku Bioscience for help.",
+    "We thank the proteomics facility of Turku Bioscience and the imaging facility of Invented University.",
+    "We thank the imaging facility of Invented University and Turku Bioscience for funding.",
+    "1Imaging Unit, Turku Bioscience, University of Turku, FI-20520 Turku, Finland"])
+def test_other_units_and_addresses_of_turku_bioscience_are_not_use(cfg, text):
+    assert screen(text + PAD, cfg)["category"] != "A"
