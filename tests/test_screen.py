@@ -607,3 +607,17 @@ def test_other_units_and_addresses_of_turku_bioscience_are_not_use(cfg, text):
 def test_the_unit_named_with_its_centre_in_brackets_is_the_facility(cfg):
     t = "Acknowledgments Cell Imaging and Cytometry unit (Turku Bioscience Centre) is acknowledged for the microscopy."
     assert screen(t + PAD, cfg)["category"] == "A"
+
+
+@pytest.mark.parametrize("text, category", [
+    ("We thank the imaging facility of the Turku Centre for Biotechnology.", "A"),
+    ("We thank the Turku Center for Biotechnology imaging facility.", "A"),
+    ("We thank the Cell Imaging Unit, Turku Centre for Biotechnology.", "A"),
+    ("We thank the electron microscopy facility of the Turku Centre for Biotechnology.", "G"),
+    ("We thank the proteomics facility of the Turku Centre for Biotechnology.", "G"),
+    ("Data were analysed with Flowing Software (Imaging Facility of Turku Centre for Biotechnology).", "G"),
+    ("1Imaging Facility, Turku Centre for Biotechnology, FI-20520 Turku, Finland", "G")])
+def test_the_former_name_of_turku_bioscience_counts_too(cfg, text, category):
+    """The owner's decision (12/2026)."""
+    r = screen(text + " Cells were grown.", cfg)
+    assert (r["category"] == "A") == (category == "A")
