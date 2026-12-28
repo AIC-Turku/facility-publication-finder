@@ -264,8 +264,10 @@ def _score(r, meta, cfg):
 # a postal address marks an author-affiliation line (10.1002/test.000010:
 # "... Cell imaging and Cytometry (CIC) Core Turku Bioscience ... FI-20520 Turku, Finland")
 # (the postal patterns are facility.yaml `postal_patterns`)
-_DONE_AT = re.compile(r"\b(done|acquired|recorded|imaged) (at|in) (the )?$", re.I)      # right before the facility
-_SOFTWARE_CITATION = re.compile(r"flowing software(?:[\s\w.,-]*?\([^)]*\)|[^;()]*)", re.I)
+_DONE_AT = re.compile(r"\b(done|acquired|recorded|imaged) (at|in) (the )?([\w-]+ ){0,4}$", re.I)      # just before the facility
+_SOFTWARE_CITATION = re.compile(
+    r"flowing software(,?\s*\(?(version|v\.?)?\s*[\d.]+\)?)?\s*"
+    r"(\([^)]*\)|,((?!\b(and|we|thank\w*)\b)[^;()])*(\([^)]*\))?)?", re.I)      # its version and where it comes from
 _CYTOMETRY = re.compile(r"flow cytomet|cell sort|FACS|Fortessa|NovoCyte|CytoFLEX|Accuri", re.I)
 
 

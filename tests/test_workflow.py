@@ -81,3 +81,14 @@ def test_one_spoiled_table_does_not_stop_the_ranking(monkeypatch, isolated_folde
     monkeypatch.setattr(workflow.embeddings, "run", lambda years, **kw: asked.update(kw) or [])
     workflow.rank([2024], said.append)
     assert asked["rejected"] == {"10.1000/no"} and "2019" in said[0]
+
+
+def test_a_spoiled_table_of_another_year_does_not_stop_filing_or_feedback(monkeypatch, isolated_folders):
+    for y, text in (("2019", b"verdict,doi\nyes,10.1000/\xe4\n"), ("2024", b"verdict,doi\nyes,10.1000/a\n")):
+        (isolated_folders / y).mkdir()
+        (isolated_folders / y / "screened.jsonl").write_text("")
+        (isolated_folders / y / "validate.csv").write_bytes(text)
+    monkeypatch.setattr(workflow, "refresh", lambda y, top_n: ([], "10.1000/a 2024"))
+    said = []
+    assert workflow.collect(2024, progress=said.append)[1] == "10.1000/a 2024" and "2019" in said[0]
+    assert workflow.feedback(progress=said.append)[0] and "2019" in said[1]

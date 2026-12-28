@@ -10,6 +10,7 @@ Europe PMC: acknowledgement-section search across all open full texts, which
 """
 import json
 import re
+import sys
 import urllib.parse
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
@@ -32,6 +33,10 @@ def is_science(item):
     """True when a UTUPub item has a science field code, or no field codes at all."""
     fields = item.get("fields") or []
     return not fields or any(str(f)[:1] in SCIENCE_FIELDS for f in fields)
+
+
+def _warn(message):
+    print(f"WARNING: {message}", file=sys.stderr, flush=True)
 
 
 def clean_authors(names):
@@ -196,6 +201,8 @@ def abo_items(year, base_url=ABO_OAI, set_spec="publications:year{year}", file_p
                 entry["files"] = sorted(set(entry["files"]) | set(files))
                 entry["authors"] = sorted(set(entry["authors"]) | set(creators))
 
+        if not out:
+            _warn(f"{base_url} lists no papers for {year}: is that right for this year (see `set` in facility.yaml)?")
         token = next(
             (
                 (node.text or "").strip()
@@ -331,6 +338,8 @@ def _europepmc_rows(query, year, timeout, max_pages, page_size):
             cursor = None
             if len(hits) < 0.95 * int(d.get("hitCount") or 0) - 1:      # the count may be off by a few
                 raise RuntimeError(f"Europe PMC gave {len(hits)} of {d['hitCount']} hits: try again later")
+            if len(hits) < int(d.get("hitCount") or 0):
+                _warn(f"Europe PMC gave {len(hits)} of the {d['hitCount']} hits it counted for {year}")
             break
         cursor = nxt
 

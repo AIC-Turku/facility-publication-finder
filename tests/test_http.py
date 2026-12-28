@@ -369,3 +369,9 @@ def test_a_dead_site_behind_a_redirect_is_blamed_itself(monkeypatch):
     monkeypatch.setattr(http, "_urlopen", answer)
     http.fetch("https://resolver.example/a", tries=1)
     assert http.unanswered() == {"dead.example": 1}
+
+
+def test_a_site_that_redirects_has_answered(monkeypatch):
+    monkeypatch.setattr(http, "_FAILING_SINCE", {"resolver.example": [4, 0.0]})
+    http._note("https://resolver.example/a", http.FetchResult(b"x", 200, "https://publisher.example/a", None))
+    assert not http._FAILING_SINCE

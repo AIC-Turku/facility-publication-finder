@@ -236,3 +236,9 @@ def test_the_text_of_another_article_is_not_used_for_a_confirmed_paper(monkeypat
     monkeypatch.setattr("facility_pubs.embeddings._known_text", lambda paper: paper["title"])
     title = "Synthetic kinases regulate imaginary membranes"
     assert sheet._paper_text(2024, "10.1000/a", title) == title      # looked up with its title
+
+
+def test_a_table_saved_without_its_empty_last_cells_is_read(monkeypatch, tmp_path):
+    _saved(tmp_path, monkeypatch, "why;doi;verdict;reason;note\nx;10.1000/a;yes;;\nx;https://doi.org/10.1000/B\n")
+    assert [(r["doi"], r["verdict"], r["note"]) for r in sheet.read_validate(2024)] == [
+        ("10.1000/a", "yes", ""), ("10.1000/b", "", "")]

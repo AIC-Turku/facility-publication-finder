@@ -27,6 +27,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from .config import load
 from .config import data_root
+from .sources import _norm_doi
 from .sweep import cached_text, load_screened
 from .text import matches_paper
 
@@ -276,10 +277,12 @@ def read_validate(year: int) -> list[dict]:
         if {"doi", "verdict"} <= set(rows.fieldnames or []):
             rows = [r for r in rows if any(r.values())]
             for r in rows:      # e.g. Excel put each line into one cell
-                if None in r or r["verdict"] is None or not (r["doi"] or "").strip().startswith("10."):
+                doi = _norm_doi(r["doi"])
+                if None in r or not doi:
                     raise ValueError(f"{path}: the columns of a line are mixed up ({str(next(iter(r.values())))[:60]!r}). "
                                      "Restore an earlier version of the file, and open it in Excel with "
                                      "Data > From Text/CSV (nothing was changed)")
+                r.update({k: v or "" for k, v in r.items()}, doi=doi)      # Excel leaves out empty last cells
             return rows
     raise ValueError(f"{path} has no 'doi' and 'verdict' columns: restore its first line, or an earlier version of "
                      "the file (nothing was changed)")

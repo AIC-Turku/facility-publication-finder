@@ -62,6 +62,7 @@ def _note(url, result):
                 _EXHAUSTED.add(host)
         elif result.ok or result.status < 500:
             _FAILING_SINCE.pop(host, None)
+            _FAILING_SINCE.pop(_host(url), None)      # it redirected, so it answered too
 
 
 # Hosts asked slowly, one request at a time: {host: [lock, seconds, earliest start of the next request]}.

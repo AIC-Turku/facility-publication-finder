@@ -168,7 +168,8 @@ def test_add_papers_files_the_dois_of_a_text_file(empty_confirmed_papers, tmp_pa
 @pytest.mark.parametrize("line, year", [
     ("10.1000/a, 2024", 2024), ("10.1000/a;2024", 2024), ("10.1000/a (2024)", 2024), ("10.1000/a - 2024", 2024),
     ("10.1000/a|2024", 2024), ("https://doi.org/10.1000%2Fa 2024", 2024), ("(10.1000/a) 2024", 2024),
-    ("10.1000/a, 2024-05-01", None), ("10.1000/a, 20245", None), ("10.1000/a, Nature 2024", None)])
+    ("10.1000/a, 2024-05-01", None), ("10.1000/a, 20245", None), ("10.1000/a, Nature 2024", None),
+    ("10.1000/a (2024) A title", 2024)])
 def test_a_year_is_read_after_any_usual_separator(line, year):
     ((_, doi, found),) = papers.parse_dois(line)
     assert (doi, found) == ("10.1000/a", year)
@@ -199,3 +200,9 @@ def test_a_server_that_does_not_answer_files_nothing(empty_confirmed_papers, mon
                                   "10.1000/x, 2000 cells", "10.1000/x; 2024; https://doi.org/10.1000/y"])
 def test_a_year_that_may_belong_to_the_next_paper_is_not_taken(line):
     assert [y for _, _, y in papers.parse_dois(line)][0] is None
+
+
+@pytest.mark.parametrize("line", ["10.1000/x (2024), 10.1000/y (2025)", "10.1000/x (2024) 10.1000/y (2025)",
+                                  "10.1000/x, 2024, 10.1000/y, 2025", "10.1000/x 2024 10.1000/y 2025"])
+def test_every_paper_of_a_line_keeps_its_own_year(line):
+    assert [y for _, _, y in papers.parse_dois(line)] == [2024, 2025]

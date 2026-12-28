@@ -17,15 +17,22 @@ def swept_years(folder: Path | None = None) -> list[int]:
     return sorted(int(p.parent.name) for p in folder.glob("*/screened.jsonl") if p.parent.name.isdigit())
 
 
+def _decisions(years: list[int], progress: Callable[[str], None]) -> list[dict]:
+    """The decisions of `years`. A table that cannot be read is reported and left out: it must not stop
+    the ranking after hours of reading, or the filing of another year."""
+    done = []
+    for y in years:
+        try:
+            done += sheet.decisions([y])
+        except ValueError as exc:
+            progress(f"⚠️ the verdicts of {y} are not used: {exc}")
+    return done
+
+
 def rank(years: list[int], progress: Callable[[str], None] = print, **options) -> list[dict]:
     """Embedding check lists for `years`, learning also from the decisions not yet filed:
     "yes" as positives, "no" as negatives."""
-    done = []
-    for y in swept_years():
-        try:
-            done += sheet.decisions([y])
-        except ValueError as exc:      # one spoiled table must not stop the ranking after hours of reading
-            progress(f"⚠️ the verdicts of {y} are not used for the ranking: {exc}")
+    done = _decisions(swept_years(), progress)
     extra = [{"doi": d["doi"], "year": d["year"]} for d in done if d["verdict"] == "yes"]
     rejected = {d["doi"] for d in done if d["verdict"] == "no"}
     return embeddings.run(sorted(set(years)), extra_known=extra, rejected=rejected, progress=progress, **options)
@@ -52,7 +59,7 @@ def prepare(year: int, top_n: int = 200, progress: Callable[[str], None] = print
 def collect(year: int, top_n: int = 200, progress: Callable[[str], None] = print) -> tuple[Path, str]:
     """After reviewing: refresh the tables. Returns (contacts.csv, the new "yes" DOIs to file)."""
     _, to_file = refresh(year, top_n)
-    elsewhere = {d["doi"]: d["year"] for d in sheet.decisions(y for y in swept_years() if y != year)
+    elsewhere = {d["doi"]: d["year"] for d in _decisions([y for y in swept_years() if y != year], progress)
                  if d["verdict"] == "yes"}
     for doi in [line.split()[0] for line in to_file.splitlines()]:
         if doi in elsewhere:
@@ -73,16 +80,21 @@ def learn(year: int, top_n: int = 200, progress: Callable[[str], None] = lambda 
     Returns the years refreshed."""
     rank(swept_years(), progress)
     again = [y for y in swept_years() if y != year and sheet.table_path(y, "validate").exists()]
+    done = []
     for y in again:
-        refresh(y, top_n)
-    return again
+        try:
+            refresh(y, top_n)
+            done.append(y)
+        except ValueError as exc:
+            progress(f"⚠️ {y} was not refreshed: {exc}")
+    return done
 
 
-def feedback(years: list[int] | None = None) -> tuple[str, Path]:
+def feedback(years: list[int] | None = None, progress: Callable[[str], None] = print) -> tuple[str, Path]:
     """What the decisions of `years` (default: every swept year) say about the rules and the
     ranking; also written to <data>/feedback.txt. Returns (report, path)."""
     from .validation import feedback as summarise, format_feedback
-    text = format_feedback(summarise(sheet.decisions(years or swept_years())))
+    text = format_feedback(summarise(_decisions(years or swept_years(), progress)))
     path = data_root() / "feedback.txt"
     path.write_text(text + "\n", encoding="utf-8")
     return text, path

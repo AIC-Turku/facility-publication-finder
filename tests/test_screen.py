@@ -553,3 +553,16 @@ def test_an_address_followed_by_the_abstract_is_still_an_affiliation(cfg):
     assert screen(t + PAD, cfg)["category"] == "D"
     t = "Images were acquired at Turku Bioimaging, University of Turku, FI-20520 Turku."
     assert screen(t + PAD, cfg)["category"] == "A"
+
+
+@pytest.mark.parametrize("text", [
+    "Data were analysed with Flowing Software, and we thank the Cell Imaging and Cytometry Core (CIC) for help.",
+    "Flowing Software was used for the analysis and we thank the Cell Imaging and Cytometry Core for help.",
+    "Images were acquired at the Turku Bioscience Cell Imaging Core, Tykist\u00f6katu 6, FI-20520 Turku."])
+def test_real_use_is_kept_next_to_the_software_or_the_address(cfg, text):
+    assert screen(text + PAD, cfg)["category"] == "A"
+
+
+def test_the_software_cited_with_commas_is_not_use(cfg):
+    t = "We thank the patients; data were analysed with Flowing Software 2.5.1, Cell Imaging Core, Turku."
+    assert screen(t + PAD, cfg)["category"] != "A"
