@@ -572,7 +572,12 @@ def test_the_software_cited_with_commas_is_not_use(cfg):
 @pytest.mark.parametrize("name", [
     "imaging facility of Turku Bioscience Centre", "imaging core at Turku Bioscience", "microscopy unit, Turku Bioscience",
     "Turku Bioscience microscopy core facility", "Turku Bioscience Centre imaging facility",
-    "Cell Imaging and Cytometry Unit of Turku Bioscience Centre", "Cell Imaging and Cytometry, Turku Bioscience"])
+    "Cell Imaging and Cytometry Unit of Turku Bioscience Centre", "Cell Imaging and Cytometry, Turku Bioscience",
+    "imaging facilities of Turku Bioscience", "Turku Bioscience imaging facilities", "Turku Bioscience's imaging facility",
+    "Turku Bioscience Centre\u2019s microscopy core", "Turku Bioscience fluorescence microscopy facility",
+    "proteomics and imaging facilities of Turku Bioscience", "microscopy facility within Turku Bioscience",
+    "bioimaging facility of Turku Bioscience", "imaging services at Turku Bioscience",
+    "electron microscopy facility and the imaging facility of Turku Bioscience"])
 def test_the_imaging_facility_of_turku_bioscience_is_the_facility(cfg, name):
     """The owner's decision (12/2026)."""
     r = screen(f"We thank the {name} for help." + PAD, cfg)
@@ -583,6 +588,17 @@ def test_the_imaging_facility_of_turku_bioscience_is_the_facility(cfg, name):
     "We thank the electron microscopy facility of Turku Bioscience for help.",
     "We thank the proteomics facility of Turku Bioscience and the imaging facility of Invented University.",
     "We thank the imaging facility of Invented University and Turku Bioscience for funding.",
-    "1Imaging Unit, Turku Bioscience, University of Turku, FI-20520 Turku, Finland"])
+    "1Imaging Unit, Turku Bioscience, University of Turku, FI-20520 Turku, Finland",
+    "1Imaging Facility, Turku Bioscience, University of Turku, FI-20520 Turku, Finland",
+    "2Cell Imaging and Cytometry, Turku Bioscience Centre, University of Turku and Abo Akademi University, Turku, Finland.",
+    "We thank the electron\u2010microscopy facility of Turku Bioscience.",
+    "We thank the electron microscopy imaging facility of Turku Bioscience.",
+    "We thank the transmission electron microscopy (TEM) imaging unit of Turku Bioscience.",
+    "We thank the cryo-EM imaging facility at Turku Bioscience.",
+    "We thank the mass spectrometry imaging facility at Turku Bioscience.",
+    "We thank the PET imaging facility at Turku Bioscience.",
+    "We thank the Turku Bioscience electron microscopy facility.",
+    "We thank the Invented University Imaging Facility, Turku Bioscience and the patients.",
+    "Imaging was performed at the Helsinki Imaging Unit, Turku Bioscience and Invented Hospital provided samples."])
 def test_other_units_and_addresses_of_turku_bioscience_are_not_use(cfg, text):
     assert screen(text + PAD, cfg)["category"] != "A"
