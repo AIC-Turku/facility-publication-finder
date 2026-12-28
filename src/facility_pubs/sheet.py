@@ -28,6 +28,7 @@ from concurrent.futures import ThreadPoolExecutor
 from .config import load
 from .config import data_root
 from .sweep import cached_text, load_screened
+from .text import matches_paper
 
 VERDICTS = ["yes", "likely", "no"]
 REASONS = {     # why staff decided; feeds `validation.feedback` (how to improve rules and ranking)
@@ -73,11 +74,12 @@ def _verdicts(rows):
     return out
 
 
-def _paper_text(year, doi):
+def _paper_text(year, doi, title=""):
     """Full text from the year's sweep cache, else the confirmed-paper cache (which may fetch it
     once from Europe PMC / Crossref and keep it)."""
     from .embeddings import _known_text
-    return cached_text(year, doi)[0] or _known_text({"doi": doi, "year": year})
+    text = cached_text(year, doi)[0]
+    return text if text and matches_paper(text, doi, title) else _known_text({"doi": doi, "year": year, "title": title})
 
 
 def _default_contacts(year, workers=8):
@@ -87,8 +89,12 @@ def _default_contacts(year, workers=8):
     from .sources import crossref_work
     rows = {r["doi"]: r for r in load_screened(year)} if (data_root() / str(year) / "screened.jsonl").exists() else {}
 
+    from .papers import load_papers
+    titles = {**{p["doi"]: p.get("title") or "" for p in load_papers()},
+              **{d: r["title"] for d, r in rows.items() if r.get("title")}}
+
     def one(doi):
-        text = _paper_text(year, doi)
+        text = _paper_text(year, doi, titles.get(doi, ""))
         if not text:
             return doi, []
         authors = author_names(crossref_work(doi)) + list(rows.get(doi, {}).get("local_authors") or [])
@@ -120,7 +126,7 @@ def build(year: int, previous: Iterable[dict] = (), top_n: int = 200,
     all_confirmed = {p["doi"] for p in confirmed}
     previous = list(previous or [])
     kept = _verdicts(previous)
-    text = text or (lambda d: _paper_text(year, d))
+    text = text or (lambda d: _paper_text(year, d, (rows.get(d) or {}).get("title") or conf.get(d, {}).get("title") or ""))
     summary = year_summary(year) if rows else {"new_report": [], "new_check": [], "missed": {}}
     flagged = {d for d, r in rows.items() if r.get("priority") in ("report", "check")}
     ranked = _ranked(year)
@@ -268,7 +274,13 @@ def read_validate(year: int) -> list[dict]:
     for delimiter in ",;\t":
         rows = csv.DictReader(io.StringIO(text, newline=""), delimiter=delimiter)
         if {"doi", "verdict"} <= set(rows.fieldnames or []):
-            return list(rows)
+            rows = [r for r in rows if any(r.values())]
+            for r in rows:      # e.g. Excel put each line into one cell
+                if None in r or r["verdict"] is None or not (r["doi"] or "").strip().startswith("10."):
+                    raise ValueError(f"{path}: the columns of a line are mixed up ({str(next(iter(r.values())))[:60]!r}). "
+                                     "Restore an earlier version of the file, and open it in Excel with "
+                                     "Data > From Text/CSV (nothing was changed)")
+            return rows
     raise ValueError(f"{path} has no 'doi' and 'verdict' columns: restore its first line, or an earlier version of "
                      "the file (nothing was changed)")
 

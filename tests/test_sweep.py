@@ -234,5 +234,14 @@ def test_a_source_that_failed_during_the_run_is_reported(monkeypatch, tmp_path, 
         return None, None
     _fake_run(monkeypatch, tmp_path, [{"doi": "10.1000/a", "sources": ["utupub"]}], resolve)
     said = capsys.readouterr().err
-    assert "www.utupub.fi did not answer 1 requests" in said and "publisher.example" not in said
+    assert "www.utupub.fi failed for 1 requests" in said and "publisher.example" not in said
     http.reset_circuit_breaker()
+
+
+def test_a_short_text_from_the_web_is_looked_up_again(monkeypatch, tmp_path):
+    monkeypatch.setenv("PUBS_DATA", str(tmp_path))
+    words = "The invented article about microscopy methods and fluorescent cells in detail. "
+    sweep._store(2025, "10.1000/a", words * 50, "crossref_fulltext")
+    sweep._store(2025, "10.1000/b", words * 200, "crossref_fulltext")
+    sweep._store(2025, "10.1000/c", words * 50, "utupub")
+    assert [sweep.cache_is_reusable(2025, f"10.1000/{x}") for x in "abc"] == [False, True, True]

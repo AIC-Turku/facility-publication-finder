@@ -34,5 +34,5 @@ def no_network(monkeypatch):
 def _no_host_is_remembered(monkeypatch):
     """What one test's servers answered (refusals, pauses) never reaches the next test."""
     from facility_pubs import http
-    for name, empty in (("_EXHAUSTED", set), ("_NOT_BEFORE", dict), ("_IN_A_ROW", dict), ("_UNANSWERED", dict)):
+    for name, empty in (("_EXHAUSTED", set), ("_NOT_BEFORE", dict), ("_FAILING_SINCE", dict), ("_UNANSWERED", dict)):
         monkeypatch.setattr(http, name, empty())

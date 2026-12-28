@@ -70,3 +70,14 @@ def test_ranking_from_the_command_line_also_learns_from_the_decisions(monkeypatc
     monkeypatch.setattr(workflow.embeddings, "run", lambda years, **kw: asked.update(kw, years=years) or [])
     cli.main(["embed", "--years", "2024"])
     assert asked["rejected"] == {"10.1000/no"} and asked["years"] == [2024]
+
+
+def test_one_spoiled_table_does_not_stop_the_ranking(monkeypatch, isolated_folders):
+    for y, text in (("2019", b"verdict,doi\nyes,10.1000/\xe4\n"), ("2024", b"verdict,doi\nno,10.1000/no\n")):
+        (isolated_folders / y).mkdir()
+        (isolated_folders / y / "screened.jsonl").write_text("")
+        (isolated_folders / y / "validate.csv").write_bytes(text)
+    asked, said = {}, []
+    monkeypatch.setattr(workflow.embeddings, "run", lambda years, **kw: asked.update(kw) or [])
+    workflow.rank([2024], said.append)
+    assert asked["rejected"] == {"10.1000/no"} and "2019" in said[0]

@@ -223,3 +223,10 @@ def test_europe_pmc_records_without_a_usable_doi_are_skipped(monkeypatch):
     monkeypatch.setattr(sources, "get_json", lambda url, timeout: {"hitCount": 2, "resultList": {"result": [
         {"doi": "unknown"}, {"doi": "10.1000/a/abstract/full"}]}})
     assert [r["doi"] for r in sources.europepmc_ack_search(2025, ["Invented Core"])] == ["10.1000/a"]
+
+
+def test_a_year_without_a_list_has_no_papers(monkeypatch):
+    """What Åbo Akademi answers for a year it has no set for (12/2026)."""
+    monkeypatch.setattr(sources, "fetch", lambda url, timeout: '<OAI-PMH><error code="badArgument">The specified set '
+                        'is either not supported or has been disabled!</error></OAI-PMH>')
+    assert sources.abo_items(2031) == {}

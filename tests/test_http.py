@@ -1,4 +1,5 @@
 import urllib.error
+import urllib.request
 
 import pytest
 
@@ -318,15 +319,19 @@ def test_a_host_that_stopped_answering_is_not_asked_for_every_paper(monkeypatch)
 
     def down(request, timeout):
         asked.append(request.full_url)
+        now[0] += 60
         raise TimeoutError
+    now = [0.0]
+    monkeypatch.setattr(http.time, "monotonic", lambda: now[0])
     monkeypatch.setattr(http, "_urlopen", down)
     monkeypatch.setattr(http.time, "sleep", lambda s: None)
     for _ in range(20):
         http.fetch("https://down.example/x")
-    assert len(asked) == http.STOP_AFTER * 3 and http.unanswered() == {"down.example": 20}
+    tried = len(asked)      # three minutes for each paper, until it has been down for 20
+    assert tried == 8 * 3 and http.unanswered() == {"down.example": 20}
     http.reset_circuit_breaker()                           # the next run asks again
     http.fetch("https://down.example/x")
-    assert len(asked) == http.STOP_AFTER * 3 + 3
+    assert len(asked) == tried + 3
     http.reset_circuit_breaker()
 
 
@@ -340,3 +345,27 @@ def test_a_new_run_respects_a_pause_that_is_not_over(monkeypatch):
     now[0] = 1601.0
     http.reset_circuit_breaker()
     assert set() == http._EXHAUSTED
+
+
+def test_a_short_interruption_does_not_end_the_run(monkeypatch):
+    now = [0.0]
+    monkeypatch.setattr(http.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(http.time, "sleep", lambda s: None)
+
+    def broken(request, timeout):
+        raise urllib.error.URLError("network unreachable")
+    monkeypatch.setattr(http, "_urlopen", broken)
+    for _ in range(50):
+        now[0] += 5
+        http.fetch("https://repository.example/x")
+    assert not http._EXHAUSTED
+
+
+def test_a_dead_site_behind_a_redirect_is_blamed_itself(monkeypatch):
+    def answer(request, timeout):
+        if "resolver" in request.full_url:
+            raise http._Redirected(urllib.request.Request("https://dead.example/x"))
+        raise urllib.error.URLError("unknown host")
+    monkeypatch.setattr(http, "_urlopen", answer)
+    http.fetch("https://resolver.example/a", tries=1)
+    assert http.unanswered() == {"dead.example": 1}

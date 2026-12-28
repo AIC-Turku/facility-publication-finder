@@ -25,38 +25,43 @@ def _host(url):
     return urllib.parse.urlsplit(url).netloc.lower()
 
 
-# Until when a host asked to be left alone, requests in a row it did not answer, and all of those.
+# Until when a host asked to be left alone, requests in a row it did not answer, and all of those not answered.
 _NOT_BEFORE = {}
-_IN_A_ROW = {}
+_FAILING_SINCE = {}      # {host: [requests in a row, time of the first]}
 _UNANSWERED = {}
-STOP_AFTER = 5     # unanswered requests in a row (each already tried three times): the host is down
+# A host is down after this many unanswered requests in a row (each tried three times) over this many
+# seconds. A short interruption must not end a run of hours.
+STOP_AFTER = 5
+DOWN_SECONDS = 1200
 
 
 def reset_circuit_breaker():
     """A new run: ask every host again, except one whose requested pause is not over."""
     with _LOCK:
         _EXHAUSTED.intersection_update({h for h, t in _NOT_BEFORE.items() if t > time.monotonic()})
-        _IN_A_ROW.clear()
+        _FAILING_SINCE.clear()
         _UNANSWERED.clear()
 
 
 def unanswered():
-    """{host: requests it did not answer} since the last reset: their papers may have a text after all."""
+    """{host: requests it did not answer, or that were not sent for that reason} since the last reset: their papers may have a text after all."""
     with _LOCK:
         return dict(_UNANSWERED)
 
 
 def _note(url, result):
     """Stop asking a host that has stopped answering: with timeouts each paper costs minutes."""
-    host = _host(url)
+    host = _host(result.final_url or url)      # after a redirect: the one that failed
+    challenged = result.error == "bot_challenge"
     with _LOCK:
-        if _temporary(result) or result.error == "bot_challenge":
+        if _temporary(result) or challenged:
             _UNANSWERED[host] = _UNANSWERED.get(host, 0) + 1
-            _IN_A_ROW[host] = _IN_A_ROW.get(host, 0) + 1
-            if _IN_A_ROW[host] >= STOP_AFTER:
+            failing = _FAILING_SINCE.setdefault(host, [0, time.monotonic()])
+            failing[0] += 1
+            if failing[0] >= STOP_AFTER and (challenged or time.monotonic() - failing[1] >= DOWN_SECONDS):
                 _EXHAUSTED.add(host)
         elif result.ok or result.status < 500:
-            _IN_A_ROW[host] = 0
+            _FAILING_SINCE.pop(host, None)
 
 
 # Hosts asked slowly, one request at a time: {host: [lock, seconds, earliest start of the next request]}.
@@ -64,11 +69,13 @@ def _note(url, result):
 _SLOW = {"api.crossref.org": [threading.Lock(), 0.21, float("-inf")]}
 
 _FAILURES = threading.local()
+_SERVICES = {"www.ebi.ac.uk", "api.crossref.org", "api.openalex.org"}
 
 
 def temporary_failures():
-    """How many requests of this thread have failed for a reason that may pass (no connection, too
-    many requests, server error). Compare before and after: "no text" is only certain without any."""
+    """How many requests of this thread to Europe PMC, Crossref or OpenAlex have failed for a reason
+    that may pass (no connection, too many requests, server error). Compare before and after: "no
+    text" is only certain without any. A publisher's dead link is no such reason."""
     return getattr(_FAILURES, "count", 0)
 
 
@@ -76,7 +83,7 @@ def _temporary(result):
     if result.status is None or result.status == 429:
         return True
     # Europe PMC answers 500 for each text that is not open access
-    return result.status >= 500 and not result.final_url.endswith("/fullTextXML")
+    return result.status > 500 or result.status == 500 and not (result.final_url or "").endswith("/fullTextXML")
 
 
 def _site(url):
@@ -151,21 +158,25 @@ def _urlopen(request, timeout):
 def _open(request, timeout):
     """The response, after any redirects; each request takes its own turn."""
     for _ in range(MAX_REDIRECTS + 1):
-        with _turn(request.full_url):
-            if _host(request.full_url) in _EXHAUSTED:   # said so while this request waited
-                raise _HostExhausted
-            try:
-                response = _urlopen(request, timeout=timeout)
-            except _Redirected as hop:
-                request = hop.request
-                continue
-            except urllib.error.HTTPError as exc:
-                if exc.code == 429:   # noted while this is still our turn: the next request must see it
-                    _heed_too_many(exc, request.full_url)
-                raise
-            with response:
-                yield response
-            return
+        try:
+            with _turn(request.full_url):
+                if _host(request.full_url) in _EXHAUSTED:   # said so while this request waited
+                    raise _HostExhausted
+                try:
+                    response = _urlopen(request, timeout=timeout)
+                except _Redirected as hop:
+                    request = hop.request
+                    continue
+                except urllib.error.HTTPError as exc:
+                    if exc.code == 429:   # noted while this is still our turn: the next request must see it
+                        _heed_too_many(exc, request.full_url)
+                    raise
+                with response:
+                    yield response
+                return
+        except Exception as exc:
+            exc.asked = request.full_url     # the hop that failed
+            raise
     raise urllib.error.URLError("too many redirects")
 
 
@@ -202,7 +213,7 @@ class FetchResult:
 def fetch_result(url, timeout=60, tries=3, data=None, headers=None):
     """_fetch(), counting the failures that may pass (temporary_failures)."""
     result = _fetch(url, timeout, tries, data, headers)
-    if not result.ok and _temporary(result):
+    if not result.ok and _temporary(result) and _host(result.final_url or url) in _SERVICES:
         _FAILURES.count = temporary_failures() + 1
     _note(url, result)
     return result
@@ -230,8 +241,8 @@ def _fetch(url, timeout, tries, data, headers):
                     content_type=response.headers.get_content_type()
                     if response.headers else None,
                 )
-        except _HostExhausted:
-            return FetchResult(None, 429, url, None, "host_exhausted")
+        except _HostExhausted as exc:
+            return FetchResult(None, 429, getattr(exc, "asked", url), None, "host_exhausted")
         except urllib.error.HTTPError as exc:
             last = FetchResult(
                 body=None,
@@ -250,11 +261,11 @@ def _fetch(url, timeout, tries, data, headers):
                     time.sleep(_retry_after_seconds(exc.headers, 10 * (attempt + 1)))
                 continue
         except urllib.error.URLError as exc:
-            last = FetchResult(None, None, url, None, f"url_error:{exc.reason}")
-        except TimeoutError:
-            last = FetchResult(None, None, url, None, "timeout")
+            last = FetchResult(None, None, getattr(exc, "asked", url), None, f"url_error:{exc.reason}")
+        except TimeoutError as exc:
+            last = FetchResult(None, None, getattr(exc, "asked", url), None, "timeout")
         except Exception as exc:
-            last = FetchResult(None, None, url, None, f"{type(exc).__name__}:{exc}")
+            last = FetchResult(None, None, getattr(exc, "asked", url), None, f"{type(exc).__name__}:{exc}")
         if attempt + 1 < tries:  # no wait after the last attempt
             time.sleep(2 ** attempt)
     return last or FetchResult(None, None, url, None, "unknown_error")

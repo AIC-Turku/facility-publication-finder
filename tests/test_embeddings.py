@@ -244,7 +244,8 @@ def test_ranking_alone_also_keeps_the_agreed_pace(monkeypatch):
 @pytest.mark.parametrize("status, url, tried_again", [
     (None, "https://api.crossref.org/works/x", True), (429, "https://api.crossref.org/works/x", True),
     (500, "https://www.ebi.ac.uk/search", True), (404, "https://api.crossref.org/works/x", False),
-    (500, "https://www.ebi.ac.uk/PMC1/fullTextXML", False)])        # the answer for a text that is not open
+    (500, "https://www.ebi.ac.uk/PMC1/fullTextXML", False), (503, "https://www.ebi.ac.uk/PMC1/fullTextXML", True),
+    (None, "https://dead-publisher.example/a.pdf", False)])        # the answer for a text that is not open
 def test_a_server_that_does_not_answer_is_not_taken_for_no_text(monkeypatch, status, url, tried_again):
     """Seen 12/2026: Crossref refused most requests, and those papers were left out for a month."""
     import facility_pubs.fulltext as fulltext

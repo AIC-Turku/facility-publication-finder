@@ -193,3 +193,9 @@ def test_a_server_that_does_not_answer_files_nothing(empty_confirmed_papers, mon
     assert papers.load_papers() == []
     down.clear()
     assert papers.add_papers("10.1000/a")[0]["added"] == ["10.1000/a"]
+
+
+@pytest.mark.parametrize("line", ["2023 10.1000/x, 2024 10.1000/y", "2023: 10.1000/x; 2024: 10.1000/y",
+                                  "10.1000/x, 2000 cells", "10.1000/x; 2024; https://doi.org/10.1000/y"])
+def test_a_year_that_may_belong_to_the_next_paper_is_not_taken(line):
+    assert [y for _, _, y in papers.parse_dois(line)][0] is None

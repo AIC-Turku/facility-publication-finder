@@ -101,3 +101,13 @@ def test_a_paper_shown_again_keeps_its_reason_and_note(isolated_folders):
     buttons["yes"].click()
     (row,) = sheet.read_validate(2025)
     assert (row["verdict"], row["reason"], row["note"]) == ("yes", "my own reason", "wrote to the authors")
+
+
+def test_the_reason_for_likely_is_not_kept_for_no(isolated_folders):
+    pytest.importorskip("ipywidgets")
+    _table(isolated_folders, n=1)
+    sheet.set_verdict(2025, "10.1000/p0", "likely", sheet.REASONS["likely"][0], "asked")
+    (buttons,), _ = _buttons(review.start(2025, revisit=["likely"], find_links=lambda y, d: []))
+    buttons["no"].click()
+    (row,) = sheet.read_validate(2025)
+    assert (row["verdict"], row["reason"], row["note"]) == ("no", "", "asked")

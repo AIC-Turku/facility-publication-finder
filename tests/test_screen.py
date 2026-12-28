@@ -513,7 +513,7 @@ def test_typographic_hyphens_and_invisible_characters_do_not_hide_the_facility(c
     assert screen(text + PAD, cfg)["category"] == "A"
 
 
-@pytest.mark.parametrize("dash", "\u2010\u2011\u2013-")
+@pytest.mark.parametrize("dash", "\u2010\u2011\u2013\u2212-")
 def test_an_instrument_is_found_whatever_its_dash(cfg, dash):
     found = screen(f"Cells were imaged with a CSU{dash}W1 spinning disk and an LSM{dash}880." + PAD, cfg)["instruments_strong"]
     assert "scope-3i-csu-w1-spinning-disk" in found and "scope-zeiss-lsm-880-with-airyscan" in found
@@ -537,3 +537,19 @@ def test_the_lsm880_is_found_next_to_another_zeiss(cfg):
 def test_a_temperature_is_not_a_place_where_imaging_was_done(cfg):
     r = screen("Images were acquired at 37 C with the Invented imaging platform." + PAD, cfg)
     assert not r["credited_elsewhere"]
+
+
+@pytest.mark.parametrize("text", [
+    "We thank the developers of Flowing Software (Cell Imaging Core, Turku Centre for Biotechnology).",
+    "Data were analysed with Flowing Software 2.5.1 (Cell Imaging Core, Turku, Finland) Acknowledgements We thank the patients.",
+])
+def test_thanks_near_a_flowing_software_citation_are_not_for_the_facility(cfg, text):
+    assert screen(text + PAD, cfg)["category"] != "A"
+
+
+def test_an_address_followed_by_the_abstract_is_still_an_affiliation(cfg):
+    t = ("1Turku Bioimaging, University of Turku, FI-20520 Turku, Finland Abstract Brain signals recorded in the "
+         "cortex show rhythms.")
+    assert screen(t + PAD, cfg)["category"] == "D"
+    t = "Images were acquired at Turku Bioimaging, University of Turku, FI-20520 Turku."
+    assert screen(t + PAD, cfg)["category"] == "A"

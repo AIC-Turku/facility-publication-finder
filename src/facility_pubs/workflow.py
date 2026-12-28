@@ -20,7 +20,12 @@ def swept_years(folder: Path | None = None) -> list[int]:
 def rank(years: list[int], progress: Callable[[str], None] = print, **options) -> list[dict]:
     """Embedding check lists for `years`, learning also from the decisions not yet filed:
     "yes" as positives, "no" as negatives."""
-    done = sheet.decisions(swept_years())
+    done = []
+    for y in swept_years():
+        try:
+            done += sheet.decisions([y])
+        except ValueError as exc:      # one spoiled table must not stop the ranking after hours of reading
+            progress(f"⚠️ the verdicts of {y} are not used for the ranking: {exc}")
     extra = [{"doi": d["doi"], "year": d["year"]} for d in done if d["verdict"] == "yes"]
     rejected = {d["doi"] for d in done if d["verdict"] == "no"}
     return embeddings.run(sorted(set(years)), extra_known=extra, rejected=rejected, progress=progress, **options)

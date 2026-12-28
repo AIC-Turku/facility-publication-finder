@@ -220,3 +220,19 @@ def test_the_reason_a_paper_is_listed_is_the_right_one(monkeypatch, tmp_path):
     assert [(r["doi"], r["why"]) for r in tables["validate"]][:4] == [
         ("10.1000/ack", sheet.WHY_ACK), ("10.1000/preprint", sheet.WHY_ACK),
         ("10.1000/instr", sheet.WHY_INSTRUMENT), ("10.1000/unread", sheet.WHY_UNREAD)]
+
+
+def test_lines_that_excel_put_into_one_cell_are_an_error(monkeypatch, tmp_path):
+    """The verdicts were read as empty, and the next refresh erased them."""
+    text = 'why,doi,verdict,note;\n"new,10.1000/a,yes,;"\n'
+    _saved(tmp_path, monkeypatch, text)
+    with pytest.raises(ValueError, match="mixed up"):
+        sheet.read_validate(2024)
+    assert (tmp_path / "2024" / "validate.csv").read_text() == text
+
+
+def test_the_text_of_another_article_is_not_used_for_a_confirmed_paper(monkeypatch, tmp_path):
+    monkeypatch.setattr(sheet, "cached_text", lambda year, doi: ("an invented text about migrating birds", "abo"))
+    monkeypatch.setattr("facility_pubs.embeddings._known_text", lambda paper: paper["title"])
+    title = "Synthetic kinases regulate imaginary membranes"
+    assert sheet._paper_text(2024, "10.1000/a", title) == title      # looked up with its title

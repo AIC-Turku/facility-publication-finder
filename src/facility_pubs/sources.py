@@ -159,7 +159,9 @@ def abo_items(year, base_url=ABO_OAI, set_spec="publications:year{year}", file_p
         except ET.ParseError as exc:
             raise RuntimeError("ÅA OAI-PMH returned invalid XML") from exc
         for node in root.iter():
-            if _xml_local(node.tag) == "error" and node.get("code") != "noRecordsMatch":
+            # a year without a list: noRecordsMatch, or badArgument "The specified set is … not supported"
+            if _xml_local(node.tag) == "error" and node.get("code") != "noRecordsMatch" and not (
+                    node.get("code") == "badArgument" and "set" in (node.text or "") and not out):
                 raise RuntimeError(f"ÅA OAI-PMH harvest stopped: {node.get('code')} {node.text or ''}".strip())
 
         for rec in (node for node in root.iter() if _xml_local(node.tag) == "record"):
@@ -327,7 +329,7 @@ def _europepmc_rows(query, year, timeout, max_pages, page_size):
         nxt = d.get("nextCursorMark")
         if not page or not nxt or nxt == cursor:
             cursor = None
-            if len(hits) < int(d.get("hitCount") or 0):
+            if len(hits) < 0.95 * int(d.get("hitCount") or 0) - 1:      # the count may be off by a few
                 raise RuntimeError(f"Europe PMC gave {len(hits)} of {d['hitCount']} hits: try again later")
             break
         cursor = nxt

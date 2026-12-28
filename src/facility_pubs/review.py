@@ -102,8 +102,12 @@ def start(year: int, at_once: int = 1, revisit: Iterable[str] = (),
                 if verdict == "skip":
                     finish(panel, f"<i>skipped (comes back next time)</i>: {html.escape(row['doi'])}")
                     return
+                chosen = reason.value
+                if (chosen == why and verdict != sheet.decision(row)[0] and chosen in REASON_OPTIONS
+                        and chosen not in ("", *sheet.REASONS[verdict])):
+                    chosen = ""      # the reason of the earlier verdict does not explain the new one
                 try:
-                    sheet.set_verdict(year, row["doi"], verdict, reason.value, note.value, shown=row)
+                    sheet.set_verdict(year, row["doi"], verdict, chosen, note.value, shown=row)
                 except Exception as exc:  # noqa: BLE001 - shown in the card, nothing is lost
                     message.value = f"<span style='color:red'>not saved: {html.escape(str(exc))}</span>"
                     return

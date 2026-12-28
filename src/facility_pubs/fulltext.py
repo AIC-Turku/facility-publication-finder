@@ -81,7 +81,8 @@ def _download(url, timeout=90):
         )
     from .text import validate_article_text
     accepted, _, reason = validate_article_text(text)
-    if accepted and not is_pdf and len(text) < MIN_WEB_PAGE_CHARS:
+    is_page = fetched.content_type == "text/html" or b"<html" in data[:2000].lower()
+    if accepted and is_page and not is_pdf and len(text) < MIN_WEB_PAGE_CHARS:
         accepted, reason = False, "abstract_page"
     if not accepted:
         return DownloadTextResult(

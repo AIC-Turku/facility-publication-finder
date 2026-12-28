@@ -25,7 +25,11 @@ FIELDS = ["doi", "title", "journal", "published", "type", "pmid", "pmcid", "euro
           "source", "added"]
 _DOI = re.compile(r"10\.\d{4,9}/[^\s,;|<>\"']+", re.I)
 _SLASH = re.compile(r"(\b10\.\d{4,9})%2F", re.I)          # a link copied with its slash encoded
-_YEAR_AFTER = re.compile(r"[)\]\"'>]?(?:\s*[,;|:(\[\u2013\u2014-]\s*|\s+)[(\[]?((?:19[89]|20\d)\d)\b(?![/.-]?\d)")
+# The year right after a DOI. After punctuation only when nothing but a separator follows
+# ("10.1000/x, 2000 cells"), and never in front of another DOI ("2023: 10.1000/x; 2024: 10.1000/y").
+_YEAR_AFTER = re.compile(r"""[)\]"'>]?(?:\s+(?P<a>(?:19[89]|20\d)\d)\b(?![/.-]?\d)
+    |\s*[,;|:(\[\u2013\u2014-]\s*[(\[]?(?P<b>(?:19[89]|20\d)\d)[)\]]?\s*(?=$|[,;|])
+     (?![\s,;|]*(?:https?://\S*?|doi:\s*)?10\.\d))""", re.X | re.I)
 
 
 def papers_dir(facility: str | None = None) -> Path:
@@ -99,7 +103,7 @@ def parse_dois(text: str) -> list[tuple[str, str | None, int | None]]:
         for m in matches:
             doi = _norm_doi(m.group(0)) or None
             y = _YEAR_AFTER.match(line[m.end():])
-            out.append((line, doi, int(y.group(1)) if y else None))
+            out.append((line, doi, int(y["a"] or y["b"]) if y else None))
     return out
 
 

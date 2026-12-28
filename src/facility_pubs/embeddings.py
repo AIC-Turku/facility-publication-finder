@@ -193,7 +193,9 @@ def _known_text(r):
         none = kpath.with_name(kpath.name.replace(".txt.gz", ".none"))
         if kpath.exists():
             with gzip.open(kpath, "rt", encoding="utf-8") as f:
-                return f.read().partition("\n")[2] or None
+                text = f.read().partition("\n")[2]
+            if matches_paper(text, d, r.get("title")):
+                return text
         if none.exists() and time.time() - none.stat().st_mtime < NO_TEXT_RETRY_DAYS * 86400:
             return None
         paper = {"doi": d, "title": r.get("title", ""), "pmcid": r.get("pmcid") or None,

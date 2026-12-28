@@ -49,9 +49,9 @@ def screen(text: str | None, cfg, local: bool = True, meta: dict | None = None) 
             m = p.search(s)
             if not m:
                 continue
-            if cfg.flowing.search(s) and not _thanks(s):
+            if cfg.flowing.search(s) and not _thanks_beyond_software(s, cfg):
                 ack_flowing.append(s)
-            elif (cfg.affiliation.search(s) or cfg.postal.search(s)) and not (_acknowledging(s) or _DONE_AT.search(s)):
+            elif (cfg.affiliation.search(s) or cfg.postal.search(s)) and not (_acknowledging(s) or _DONE_AT.search(s[:m.start()])):
                 ack_affil.append(s)
             else:
                 ack.append(s)
@@ -264,7 +264,8 @@ def _score(r, meta, cfg):
 # a postal address marks an author-affiliation line (10.1002/test.000010:
 # "... Cell imaging and Cytometry (CIC) Core Turku Bioscience ... FI-20520 Turku, Finland")
 # (the postal patterns are facility.yaml `postal_patterns`)
-_DONE_AT = re.compile(r"\b(done|acquired|recorded) (at|in) the\b", re.I)      # no affiliation line says so
+_DONE_AT = re.compile(r"\b(done|acquired|recorded|imaged) (at|in) (the )?$", re.I)      # right before the facility
+_SOFTWARE_CITATION = re.compile(r"flowing software(?:[\s\w.,-]*?\([^)]*\)|[^;()]*)", re.I)
 _CYTOMETRY = re.compile(r"flow cytomet|cell sort|FACS|Fortessa|NovoCyte|CytoFLEX|Accuri", re.I)
 
 
@@ -290,9 +291,12 @@ def _staff_thanked_keys(sentences_, keys):
     return any(p.search(s) for p in pats for s in sentences_)
 
 
-def _thanks(sentence):
-    """The sentence thanks somebody: more than the source of a program ("Flowing Software, ... Core")."""
-    return any(w in sentence.lower() for w in ("acknowledg", "thank", "grateful"))
+def _thanks_beyond_software(sentence, cfg):
+    """The sentence thanks the facility itself, not only as the source of Flowing Software
+    ("Flowing Software 2.5.1 (Cell Imaging Core, Turku)")."""
+    rest = _SOFTWARE_CITATION.sub(" ", sentence)
+    return any(w in rest.lower() for w in ("acknowledg", "thank", "grateful")) \
+        and any(p.search(rest) for p in cfg.acknowledgement)
 
 
 def _acknowledging(sentence):

@@ -3,7 +3,7 @@ import re
 
 _HYPHEN_BREAK = re.compile("(\\w)[-\u00ad]\\s+(\\w)")
 _SPACE = re.compile(r"\s+")
-_HYPHENS = re.compile("[\u2010\u2011]|(?<=[A-Za-z])\u2013(?=[A-Z0-9])")      # "LSM\u2011880", "CSU\u2013W1"
+_HYPHENS = re.compile("[\u2010\u2011]|(?<=[A-Za-z])[\u2013\u2212](?=[A-Za-z0-9])")      # "LSM\u2011880", "CSU\u2013W1"
 _INVISIBLE = re.compile("[\u00ad\u200b\u2060\ufeff]")                       # soft hyphen, zero-width characters
 _SENTENCE = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9(])")
 

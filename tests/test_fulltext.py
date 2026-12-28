@@ -209,3 +209,10 @@ def test_every_file_of_a_record_is_tried(monkeypatch):
         "bitstreams": {"_embedded": {"bitstreams": [{"_links": {"content": {"href": k}}} for k in texts]}}}}]}})
     monkeypatch.setattr(fulltext.sources, "fetch", texts.get)
     assert fulltext.resolve_text({"title": title, "utupub_uuid": "u"}).text == texts["article"]
+
+
+def test_short_publisher_xml_is_a_full_text(monkeypatch):
+    from facility_pubs import http
+    page = "<article><body><sec>" + ARTICLE * 2 + "</sec></body></article>"
+    monkeypatch.setattr(fulltext, "fetch_result", lambda url, timeout: http.FetchResult(page.encode(), 200, url, "text/xml"))
+    assert fulltext._download("https://x.example/a.xml").text

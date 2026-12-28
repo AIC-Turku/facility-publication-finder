@@ -18,7 +18,7 @@ from . import candidates, http
 from .config import data_root, load, private_root
 from .bookings import load_bookings, load_staff
 from .screen import screen
-from .fulltext import resolve_text
+from .fulltext import MIN_WEB_PAGE_CHARS, resolve_text
 from .text import matches_paper
 
 
@@ -157,6 +157,8 @@ def cache_is_reusable(year, doi):
     if not text:
         return False
     meta = cached_text_metadata(year, doi)
+    if source in ("crossref_fulltext", "openalex_oa") and len(text) < MIN_WEB_PAGE_CHARS:
+        return False      # perhaps only an abstract page: look again (this text is kept if nothing is found)
     scope = meta.get("scope")
     if scope == "partial":
         return False
@@ -268,7 +270,7 @@ def run(year: int, config_path: Path | None = None, workers: int = 4, limit: int
                 _log(f"  screened {n}/{len(todo)}")
     for host, n in sorted(http.unanswered().items()):
         if host in _source_hosts(cfg):
-            _log(f"WARNING: {host} did not answer {n} requests. Papers may lack their text for that reason: "
+            _log(f"WARNING: {host} failed for {n} requests. Papers may lack their text for that reason: "
                  f"run this year again later, it only looks for the missing ones.")
     # re-apply the rules to every cached paper with today's repository metadata
     # (author lists, units and field codes change after the first harvest)
