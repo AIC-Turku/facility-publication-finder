@@ -299,7 +299,7 @@ def _one_row_per_paper(rows, path):
             raise ValueError(f"{path}: {r['doi']} is listed twice, with the verdicts {' and '.join(sorted(verdicts))}. "
                              "Delete one of the two lines (nothing was changed)")
         for k in DECISION:
-            first[k] = first.get(k) or r.get(k) or ""
+            first[k] = (first.get(k) or "").strip() or r.get(k) or ""
     return list(out.values())
 
 

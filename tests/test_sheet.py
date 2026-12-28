@@ -244,7 +244,7 @@ def test_a_table_saved_without_its_empty_last_cells_is_read(monkeypatch, tmp_pat
         ("10.1000/a", "yes", ""), ("10.1000/b", "", "")]
 
 
-@pytest.mark.parametrize("lines", [["10.1000/a,yes,mine", "https://doi.org/10.1000/A,,"], ["10.1000/a,,", "10.1000/a,yes,mine"]])
+@pytest.mark.parametrize("lines", [["10.1000/a,yes,mine", "https://doi.org/10.1000/A,,"], ["10.1000/a, ,", "10.1000/a,yes,mine"]])
 def test_a_paper_listed_twice_keeps_its_verdict(monkeypatch, tmp_path, lines):
     _saved(tmp_path, monkeypatch, "\n".join(["doi,verdict,note", *lines]) + "\n")
     (row,) = sheet.read_validate(2024)
