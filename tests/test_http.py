@@ -274,3 +274,34 @@ def test_a_slow_host_that_says_wait_is_left_alone_by_every_thread(monkeypatch, r
     http.reset_circuit_breaker()
     assert len(starts) == requests and queued[0].status == 429
     assert all(b - a >= 5 for a, b in zip(starts, starts[1:]))
+
+
+def test_threads_already_waiting_see_a_slow_answer_that_says_stop(monkeypatch):
+    """The answer takes longer than the pace, so the next request is due the moment it arrives."""
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    from email.message import Message
+    from io import BytesIO
+
+    http.reset_circuit_breaker()
+    monkeypatch.setattr(http, "_SLOW", {})
+    url, asked = "https://repository.example.org/x", []
+
+    class SlowBody(BytesIO):
+        def read(self, *args):
+            time.sleep(0.05)
+            return super().read(*args)
+
+    def busy(request, timeout):
+        asked.append(1)
+        time.sleep(0.05)
+        headers = Message()
+        headers["Retry-After"] = "600"
+        raise urllib.error.HTTPError(url, 429, "Too Many Requests", headers, SlowBody(b""))
+
+    monkeypatch.setattr(http, "_urlopen", busy)
+    http.ask_slowly(url, 0.01)
+    with ThreadPoolExecutor(4) as pool:
+        got = list(pool.map(http.fetch_result, [url] * 4))
+    http.reset_circuit_breaker()
+    assert [r.error for r in got] == ["host_exhausted"] * 4 and len(asked) == 1

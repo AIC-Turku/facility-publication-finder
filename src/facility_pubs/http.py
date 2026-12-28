@@ -74,6 +74,21 @@ class _HostExhausted(Exception):
     pass
 
 
+def _heed_too_many(exc, url):
+    """Out of budget, or told to wait for a long time: stop asking this host for the rest of the
+    run instead of stalling every later request. Otherwise a slow host gets the pause it asked for."""
+    raw = _retry_after_raw(exc.headers)
+    try:
+        body = exc.read(2000).decode("utf-8", "ignore").lower()
+    except Exception:
+        body = ""
+    if (raw is not None and raw > LONG_WAIT_SECONDS) or "budget" in body:
+        with _LOCK:
+            _EXHAUSTED.add(_host(url))
+        raise _HostExhausted from exc
+    _put_off(url, _retry_after_seconds(exc.headers, 10))
+
+
 class _OneHop(urllib.request.HTTPRedirectHandler):
     """Hands a redirect back instead of following it, so that every hop waits for its host's turn."""
 
@@ -98,6 +113,10 @@ def _open(request, timeout):
             except _Redirected as hop:
                 request = hop.request
                 continue
+            except urllib.error.HTTPError as exc:
+                if exc.code == 429:   # noted while this is still our turn: the next request must see it
+                    _heed_too_many(exc, request.full_url)
+                raise
             with response:
                 yield response
             return
@@ -172,18 +191,6 @@ def fetch_result(url, timeout=60, tries=3, data=None, headers=None):
             if exc.code in (401, 403, 404, 410):
                 return last
             if exc.code == 429:
-                raw = _retry_after_raw(exc.headers)
-                try:
-                    body = exc.read(2000).decode("utf-8", "ignore").lower()
-                except Exception:
-                    body = ""
-                # Out of budget, or told to wait for a long time: stop asking this host
-                # for the rest of the run instead of stalling every later request.
-                if (raw is not None and raw > LONG_WAIT_SECONDS) or "budget" in body:
-                    with _LOCK:
-                        _EXHAUSTED.add(_host(last.final_url))
-                    return FetchResult(None, 429, last.final_url, last.content_type, "host_exhausted")
-                _put_off(last.final_url, _retry_after_seconds(exc.headers, 10 * (attempt + 1)))
                 if attempt + 1 < tries:
                     time.sleep(_retry_after_seconds(exc.headers, 10 * (attempt + 1)))
                 continue
