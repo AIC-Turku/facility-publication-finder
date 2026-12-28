@@ -213,7 +213,9 @@ def test_no_confirmed_papers_gives_no_check_list_but_no_crash(monkeypatch, tmp_p
     assert any("no confirmed papers" in s for s in said)
 
 
-def test_existing_stores_decide_the_backend():
+def test_existing_stores_decide_the_backend(monkeypatch):
+    import importlib.util
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name: name)      # as if both were installed
     model = "BAAI/bge-small-en-v1.5"
     E._save(E.store_path("2024", f"{model}|fastembed"), {"a": (_unit(1, 0, 0), "t")}, f"{model}|fastembed")
     assert E._existing_backend(model) == "fastembed"
