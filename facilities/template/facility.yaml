@@ -25,6 +25,7 @@ institutional_sources:
     query: "dc.date.issued:{year} AND dc.identifier.doi:[* TO *]"
     doi_fields: [dc.identifier.doi, dc.relation.doi]   # metadata fields that hold the DOI
     science_fields_only: false       # true only with Finnish field-of-science codes
+    # seconds_between_requests: 2    # when the repository asks to be read slowly
   # - name: portal
   #   adapter: pure_oai
   #   base_url: https://research.example.edu/ws/oai

@@ -394,7 +394,9 @@ def run(years: Iterable[int], model: str = DEFAULT_MODEL, embedder=None,
 
     extra_known: [{doi, year}] validated "yes" but not yet in the repository, so the ranking
     learns from them straight away; rejected: DOIs validated "no" (used as negatives)."""
+    from .config import load
     from .papers import load_papers
+    load()  # before any text is fetched: it also sets the pace agreed with a server
     embedder = embedder or Embedder(model, backend=_existing_backend(model) or "auto")
     known_rows = load_papers()
     filed = {r["doi"] for r in known_rows}

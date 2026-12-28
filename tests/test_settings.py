@@ -55,3 +55,32 @@ def test_the_facilities_in_the_repository_load(facility):
 def test_the_booking_names_of_the_facility_are_used(monkeypatch):
     monkeypatch.setenv("PUBS_FACILITY", "aic-turku")
     assert bookings._openiris_resource_id("Zeiss LSM880 room 3") == "scope-zeiss-lsm-880-with-airyscan"
+
+
+def test_the_agreed_pace_is_checked_and_reaches_every_request(tmp_path, monkeypatch):
+    from facility_pubs import http
+    monkeypatch.setattr(http, "_SLOW", {})
+    file = tmp_path / "facility.yaml"
+
+    def loaded(**source):
+        raw = copy.deepcopy(TEMPLATE)
+        raw["institutional_sources"][0].update(source)
+        file.write_text(yaml.safe_dump(raw), encoding="utf-8")
+        return load(file)
+
+    for wrong in ("fast", -1, True, 600):
+        with pytest.raises(ValueError, match="seconds_between_requests must be"):
+            loaded(seconds_between_requests=wrong)
+    with pytest.raises(ValueError, match="needs a base_url"):
+        loaded(seconds_between_requests=2, base_url="")
+    assert not http._SLOW
+    loaded(seconds_between_requests=2)
+    assert {host: slow[1] for host, slow in http._SLOW.items()} == {"repository.example.edu": 2}
+
+
+def test_utupub_is_read_as_agreed_with_the_national_library(monkeypatch):
+    """They let the tool in by its user agent and asked for a slow rate (12/2026)."""
+    from facility_pubs import http
+    monkeypatch.setattr(http, "_SLOW", {})
+    load(FACILITIES / "aic-turku" / "facility.yaml")
+    assert http._SLOW["utupub.fi"][1] >= 2 and "facility-publication-finder" in http.USER_AGENT

@@ -86,8 +86,9 @@ Every check list carries `rules_version` (config hash and code commit).
 
 Settings come from `config.py` only: `facility_dir()`, `data_root()`, `private_root()` read
 `PUBS_FACILITY`, `PUBS_DATA`, `PUBS_PRIVATE` at call time; `load()` validates `facility.yaml`.
-The one deliberate piece of process state is the HTTP circuit breaker in `http.py` (a host that
-said it is out of budget is not asked again during the run).
+The only deliberate process state is in `http.py`: a host that said it is out of budget is not asked again
+during the run, and a host with `seconds_between_requests` gets one request at a time, at that pace, from
+all threads together (`load()` sets it).
 
 Dependencies. Core: PyYAML and PyMuPDF (deposited PDFs). Extras: `embed` (fastembed, scikit-learn; earned
 its place on held-out years), `openiris` (openpyxl, for the private bookings import) and `notebook`
@@ -120,7 +121,7 @@ name in `config.ADAPTERS`. The bookings import and `import-website` are AIC-spec
 | corresponding e-mail at a local domain as a gate | only 30 of 40 have one | signal, never a gate |
 | Europe PMC acknowledgement search alone | 12 of 40 | third net, not a backbone |
 | + Europe PMC full-text search (instrument or facility name, local affiliation) | 2021-2025: 109 of 199 confirmed papers instead of 70, ~20 more candidates a year; 2025: 3 papers outside the other sources, 1 flagged and already confirmed under 2024; 2024 from Europe PMC alone: 29 papers to validate, 10 acknowledging the facility | added |
-| OpenAlex, by institution (ROR) | 2025: all 40 confirmed papers, 149 of 150 sampled UTUPub records; 2022-2024: 92 of 118 (the rest mostly preprints merged into the journal version, or another year); 13 s a year. The rules without UTUPub at all: 34 of 40 (36 with it), 2 of them new; the 7 flagged papers lost all lack an open text elsewhere | **added**: stands in for UTUPub while it is blocked |
+| OpenAlex, by institution (ROR) | 2025: all 40 confirmed papers, 149 of 150 sampled UTUPub records; 2022-2024: 92 of 118 (the rest mostly preprints merged into the journal version, or another year); 13 s a year. The rules without UTUPub at all: 34 of 40 (36 with it), 2 of them new; the 7 flagged papers lost all lack an open text elsewhere | **added**: stands in for UTUPub when that is blocked |
 | every Europe PMC paper with a Turku affiliation (2025) | 647 papers outside the other sources, only 3 naming an instrument | not added |
 | check-list length (2025) | the 2 rule misses with text are 70th and 103rd among unflagged papers | the default of 200 covers both |
 | Europe PMC methods search for host-institute names | 39 extra papers, none real (software citations) | not added |
@@ -135,11 +136,11 @@ among flagged papers 0.98 (0.90–1.00) counting "likely" as use, 0.67 (0.53–0
 ## 7. Traps (each cost time once)
 
 Data access:
-* UTUPub returns 403 to Python's default user agent: send a browser-like `User-Agent`.
-* Since at least December 2026 the UTUPub REST API answers cloud machines with a Cloudflare browser
-  check (`cf-mitigated: challenge`). The sweep warns, uses the other sources and keeps the papers of
-  earlier harvests (`optional: true` in facility.yaml). Do not work around it: ask the
-  library to allow the tool, or to confirm the OAI-PMH endpoint (`/server/oai/request`) as the route.
+* UTUPub blocks unknown automated clients with a Cloudflare browser check (`cf-mitigated: challenge`).
+  In December 2026 the National Library of Finland, which runs it, let the tool in by its user agent and
+  asked for a slow rate: one request every 2 seconds, about 3 hours for a new year. If it is blocked
+  again, the sweep warns, uses the other sources and keeps the papers of earlier harvests
+  (`optional: true`). Do not work around it: ask the library.
 * Europe PMC answers HTTP 500 for the full text of papers that are not open access: skip those
   (`isOpenAccess`), retrying costs ~10 s each.
 * UTUPub query that works: `dc.year.issued:Y AND dc.relation.doi:[* TO *]`.

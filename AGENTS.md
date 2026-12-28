@@ -22,8 +22,9 @@ Read the protocol before you change the rules, a source, the text matching or th
 
 * **Never guess.** Ambiguous or invalid input is an error that says what is wrong and what to do: an unknown verdict in
   `validate.csv` is not a blank, an unknown source adapter is not an empty list of candidates.
-* Do not work around the browser check with which UTUPub, the university's repository, blocks automated tools: ask the
-  library.
+* UTUPub, the university's repository, lets the tool in by its user agent and asked it to read slowly. Keep `USER_AGENT`
+  in `http.py` and `seconds_between_requests` in `facility.yaml`. If it blocks the tool again, do not work around it:
+  ask the library.
 * Do not loosen a check or a test to make it pass.
 
 ## Private and public

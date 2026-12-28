@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [1.2.0] - 2026-12-28
+
+### Changed
+- UTUPub is read again (the National Library of Finland let the tool in), slowly as they asked: one
+  request every 2 seconds, so a new year takes 3 hours or more.
+
 ## [1.1.0] - 2026-12-22
 
 ### Added

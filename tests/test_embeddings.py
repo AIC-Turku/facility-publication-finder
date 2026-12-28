@@ -228,3 +228,13 @@ def test_papers_staff_rejected_become_negatives_even_when_the_rules_flagged_them
     monkeypatch.setattr(E, "score_year", lambda *a: seen.update(other_flagged=a[5]) or ({}, "none"))
     E.rank_year(2024, {}, [], other_years=[2023], model="fake|test", rejected={"x"})
     assert seen["other_flagged"] == {"y"}
+
+
+def test_ranking_alone_also_keeps_the_agreed_pace(monkeypatch):
+    from facility_pubs import embeddings as emb
+    from facility_pubs import http
+    monkeypatch.setenv("PUBS_FACILITY", "aic-turku")
+    monkeypatch.setattr(http, "_SLOW", {})
+    seen = []
+    monkeypatch.setattr(emb, "build_known", lambda *a, **k: seen.append(set(http._SLOW)) or {})
+    assert emb.run([2024], embedder=object()) == [] and seen == [{"utupub.fi"}]

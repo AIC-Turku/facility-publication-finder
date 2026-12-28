@@ -13,6 +13,8 @@ from pathlib import Path
 
 import yaml
 
+from .http import ask_slowly
+
 ROOT = Path(__file__).resolve().parents[2]
 FACILITIES = ROOT / "facilities"
 DEFAULT_FACILITY = "aic-turku"
@@ -131,7 +133,8 @@ SOURCE_KEYS = {
     "openalex": ("institutions", "skip_hosts"),
 }
 """The settings each adapter reads, besides those of every source (SHARED_SOURCE_KEYS)."""
-SHARED_SOURCE_KEYS = ("name", "adapter", "science_fields_only", "author_list_complete", "optional")
+SHARED_SOURCE_KEYS = ("name", "adapter", "science_fields_only", "author_list_complete", "optional",
+                      "seconds_between_requests")
 ADAPTERS = tuple(SOURCE_KEYS)
 FACILITY_KEYS = ("name", "website_publications", "website_core_slug", "instrument_database")
 CONTEXT_KEYS = ("affiliation", "flowing_software")
@@ -188,6 +191,13 @@ def _validate(raw: dict, path: Path) -> None:
         if not src.get("name") or src.get("adapter") not in ADAPTERS:
             raise ValueError(f"{path}: institutional source {src!r} needs a name and an adapter "
                              f"({' or '.join(ADAPTERS)})")
+        pause = src.get("seconds_between_requests", 0)
+        if isinstance(pause, bool) or not isinstance(pause, (int, float)) or not 0 <= pause <= 60:
+            raise ValueError(f"{path}: institutional source {src['name']}: seconds_between_requests must be "
+                             f"a number from 0 to 60, not {pause!r}")
+        if pause and not src.get("base_url"):
+            raise ValueError(f"{path}: institutional source {src['name']}: seconds_between_requests needs a "
+                             "base_url, to know which server to ask slowly")
     for name in ("affiliation",):
         if name not in raw["false_positive_contexts"]:
             raise ValueError(f"{path}: false_positive_contexts.{name} is missing")
@@ -201,13 +211,17 @@ def _validate(raw: dict, path: Path) -> None:
 
 
 def load(path: Path | str | None = None) -> "Config":
-    """The facility's rules, compiled. Raises ValueError on a missing or invalid setting."""
+    """The facility's rules, compiled. Raises ValueError on a missing or invalid setting.
+    Every command loads them before it asks a server, so the agreed pace is also set here."""
     path = Path(path or config_path())
     if not path.is_file():
         raise SystemExit(f"no facility settings at {path}: check --facility / PUBS_FACILITY "
                          f"(a folder name under facilities/, or a path)")
     raw = yaml.safe_load(path.read_text(encoding="utf-8"))
     _validate(raw, path)
+    for src in raw["institutional_sources"]:
+        if src.get("seconds_between_requests"):
+            ask_slowly(src["base_url"], src["seconds_between_requests"])
     fp = raw["false_positive_contexts"]
     domains = "|".join(re.escape(d) for d in raw["local_email_domains"])
     return Config(

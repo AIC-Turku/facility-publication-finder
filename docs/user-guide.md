@@ -27,8 +27,8 @@ computer](../README.md#run-it-on-your-computer). Run the cells one by one from t
    current year is **not** selected by default. Click **Use these settings** and check that the
    facility name is right and the number of confirmed papers is not 0.
 3. Skip step 4 unless you have a bookings export or a staff list.
-4. Run step 5 and keep the tab open. It takes about an hour per year, or several hours while UTUPub
-   blocks automated tools (the warning that `utupub` was NOT read is then expected).
+4. Run step 5 and keep the tab open. A new year takes 3 hours or more, because UTUPub asked to be read
+   slowly. A warning that `utupub` was NOT read means it blocks the tool again: tell the maintainer.
 5. **If it stops**: reconnect, run steps 1, 2, 3 and 5 again. It continues where it stopped.
 
 It is finished when each year ends with `wrote …/embedding_ranked.csv`. Do not move or rename

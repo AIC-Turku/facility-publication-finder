@@ -7,8 +7,10 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 
+# UTUPub lets the tool in by this name (National Library of Finland, 12/2026): do not change it.
 USER_AGENT = "Mozilla/5.0 (compatible; facility-publication-finder/0.1)"
 
 
@@ -25,6 +27,35 @@ def _host(url):
 def reset_circuit_breaker():
     with _LOCK:
         _EXHAUSTED.clear()
+
+
+# Hosts asked slowly, one request at a time: {host: [lock, seconds, start of the last request]}.
+_SLOW = {}
+
+
+def _site(url):
+    return _host(url).removeprefix("www.")
+
+
+def ask_slowly(url, seconds):
+    """From now on send the host of `url` one request at a time, at least `seconds` apart,
+    whatever the number of threads (facility.yaml `seconds_between_requests`)."""
+    with _LOCK:
+        _SLOW.setdefault(_site(url), [threading.Lock(), 0, float("-inf")])[1] = seconds
+
+
+@contextmanager
+def _turn(url):
+    slow = _SLOW.get(_site(url))
+    if not slow:
+        yield
+        return
+    with slow[0]:
+        wait = slow[2] + slow[1] - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+        slow[2] = time.monotonic()
+        yield
 
 
 def _retry_after_raw(headers):
@@ -71,7 +102,7 @@ def fetch_result(url, timeout=60, tries=3, data=None, headers=None):
     for attempt in range(tries):
         try:
             req = urllib.request.Request(url, data=data, headers=hdrs)
-            with urllib.request.urlopen(req, timeout=timeout) as response:
+            with _turn(url), urllib.request.urlopen(req, timeout=timeout) as response:
                 return FetchResult(
                     body=response.read(),
                     status=getattr(response, "status", None) or response.getcode(),
